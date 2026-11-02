@@ -10,51 +10,43 @@ Developed as part of the Springboard Internship Program.
 
 With thousands of TED Talks spanning diverse topics—such as technology, science, design, psychology, and global issues—it can be challenging for viewers to find talks matching their specific interests. 
 
-This project aims to build a hybrid recommendation engine combining:
-1. **Content-Based Filtering**: Recommends talks with similar subjects, transcripts, tags, and speakers using natural language processing.
-2. **Collaborative Filtering**: Suggests talks based on user watch histories, ratings, and shared interest profiles.
-3. **Streamlit Web Application**: An interactive interface allowing users to explore recommendations and filter by topic or speaker.
+This project implements a multi-model recommendation pipeline:
+1. **Content-Based Filtering**: Calculates cosine similarities across high-dimensional TF-IDF representations of titles, tags, speaker metadata, and transcripts.
+2. **Collaborative Filtering**: Applies low-rank Matrix Factorization via TruncatedSVD on user-talk interaction matrices to predict ratings and latent interest profiles.
+3. **Hybrid Recommendation Engine**: Blends content similarity and user preference latent factors with an adjustable tuning parameter.
+4. **Streamlit Web Application** *(Upcoming in Milestone 4)*: An interactive web interface allowing users to explore recommendations, search by topic/speaker, and view personalized feeds.
 
 ---
 
-## Milestone 1: Data Collection & Data Preprocessing (Week 1–2)
+## Milestone Progress Summary
 
-### Module 1: Data Collection
-- **Metadata (`ted_main.csv`)**: 2,628 talks containing 17 fields including title, speaker, speaker occupation, tags, views, comments, duration, publication date, and community ratings.
-- **Transcripts (`transcripts.csv`)**: 2,542 full verbatim transcripts mapped to talks by URL.
-- **Dataset Diversity**: Spans over 2,228 unique speakers, 1,513 occupations, and 423 unique topic tags.
+### Milestone 1: Data Collection & Data Preprocessing (Week 1–2)
+- **Metadata Ingestion (`ted_main.csv`)**: 2,628 talks containing 17 fields (title, speaker, occupation, tags, views, comments, duration, community ratings).
+- **Transcripts Ingestion (`transcripts.csv`)**: 2,542 verbatim spoken transcripts mapped by talk URL.
+- **Data Preprocessing & Cleaning**:
+  - Imputed missing transcripts (86 talks) using title and descriptions.
+  - Filled missing speaker occupations (6 talks) with `'Unknown'`.
+  - Normalization pipeline stripped stage cues `(Laughter)`, `(Applause)`, lowercased text, removed punctuation, and filtered English stopwords.
+  - Created composite `content_soup` combining title, speaker, occupation, tags, and description.
+  - Engineered content metrics: `duration_minutes`, `transcript_word_count`, `words_per_minute`, `views_per_comment`, and `dominant_sentiment`.
+  - Built benchmark interaction matrix across 500 user profiles with 17,311 interactions (98.6% sparsity).
+- **Exploratory Data Analysis**:
+  - Generated 8 publication-grade distribution plots saved in [`eda_visualizations/`](eda_visualizations/).
 
-### Module 2: Data Exploration & Preprocessing
-- **Handling Missing Data**:
-  - Imputed missing transcripts (86 talks) using talk titles and descriptions to ensure 100% catalog coverage for recommendation models.
-  - Filled missing speaker occupations (6 talks) with `"Unknown"`.
-  - Zero missing values in the final processed dataset (43 columns).
-- **Text Normalization**:
-  - Stripped transcript sound cues such as `(Laughter)`, `(Applause)`, and `[Music]`.
-  - Converted text to lowercase, removed special characters, punctuation, and URLs.
-  - Filtered common English stopwords using scikit-learn's stopword dictionary.
-  - Built an aggregated `content_soup` feature combining title, speaker, occupation, tags, and description for vectorization in Milestone 2.
-- **Feature Engineering**:
-  - `duration_minutes`: Duration in minutes (mean: 13.73 mins, median: 14.06 mins).
-  - `transcript_word_count`: Word count per transcript (mean: 1,955 words).
-  - `words_per_minute`: Speaking rate pacing metric.
-  - `views_per_comment`: Audience discussion ratio.
-  - `tag_count`: Number of assigned topic tags (mean: 7.57 tags per talk).
-  - `dominant_sentiment`: Most frequent community rating sentiment (e.g., Inspiring, Informative, Fascinating).
-- **Collaborative Filtering Preparation**:
-  - Extracted community rating distributions into `talk_ratings_matrix.csv`.
-  - Generated a benchmark user-item interaction log (`user_item_interactions.csv`) with 18,323 ratings across 500 user profiles representing various interest groups (technology, science, arts, global issues, business, psychology).
-
----
-
-## Key Exploratory Findings
-
-1. **Talk Durations**: Most talks adhere closely to the classic 15–18 minute TED window, with a median duration of 14.06 minutes.
-2. **Top Topic Tags**: The most frequent tags are `technology` (727), `science` (567), `global issues` (501), `culture` (486), `design` (418), and `business` (348).
-3. **Audience Engagement**: Talk views and comments follow a right-skewed log-normal distribution. While median views are ~1.11 million, top talks reach over 40 million views.
-4. **Community Feedback**: The most common audience reactions across talks are *Inspiring* (2.1M+ votes), *Informative* (1.8M+ votes), and *Fascinating* (1.5M+ votes).
-
-Visualizations generated during EDA can be found in the [`eda_visualizations/`](eda_visualizations/) directory.
+### Milestone 2: Feature Engineering, Vectorization & Recommendation Engine (Week 3–4)
+- **Module 3: Feature Engineering & Vectorization**:
+  - **Content Soup TF-IDF**: Fitted unigram + bigram vectorizer (`max_features=5000`, `sublinear_tf=True`) capturing combined semantic metadata.
+  - **Transcript TF-IDF**: Fitted deep transcript vectorizer (`max_features=8000`) for text similarity and topic matching.
+  - **Tags Vectorizer**: Built token-level vectorizer across 423 unique TED topic tags.
+  - **Sparse Matrix Representation**: Constructed compressed sparse row (`scipy.sparse.csr_matrix`) user-item interaction matrix.
+  - **Pairwise Cosine Similarity**: Precomputed similarity matrix for real-time recommendation retrieval.
+- **Module 4: Recommendation Engine Development**:
+  - **Content-Based Model**: Retrieves top-N similar talks given a seed talk ID or title, ranking by cosine distance.
+  - **Collaborative Filtering Model**: TruncatedSVD matrix factorization with 25 latent components. Evaluated on an 80/20 train/test split, achieving a **Test RMSE of 0.8122** on a 1–5 star scale.
+  - **Hybrid Model**: Weighted combination formula:
+    $$\text{Score}_{\text{hybrid}} = \alpha \cdot \text{Sim}_{\text{content}} + (1 - \alpha) \cdot \text{Rating}_{\text{norm}}$$
+    Provides balanced recommendations balancing topic similarity with user tastes while filtering previously watched talks.
+  - **Interactive Demonstration**: Provided interactive walkthrough in [`notebooks/Milestone_2_Modeling_and_Evaluation.ipynb`](notebooks/Milestone_2_Modeling_and_Evaluation.ipynb).
 
 ---
 
@@ -71,13 +63,20 @@ Visualizations generated during EDA can be found in the [`eda_visualizations/`](
 │       ├── talk_ratings_matrix.csv          # Community ratings per talk across 14 categories
 │       └── data_summary_stats.json          # Data quality summary metrics
 ├── eda_visualizations/                      # EDA charts and distribution plots
+├── models/
+│   ├── feature_artifacts.pkl                # Saved TF-IDF vectorizers & similarity matrices
+│   └── recommendation_models.pkl            # Trained Content-Based, CF, and Hybrid models
 ├── notebooks/
-│   └── Milestone_1_EDA_and_Preprocessing.ipynb # Step-by-step EDA notebook
+│   ├── Milestone_1_EDA_and_Preprocessing.ipynb # Milestone 1 notebook
+│   └── Milestone_2_Modeling_and_Evaluation.ipynb # Milestone 2 modeling notebook
 ├── src/
 │   ├── data_collection.py                   # Dataset ingestion script
 │   ├── data_preprocessing.py                # Preprocessing and text cleaning pipeline
 │   ├── eda_analysis.py                      # Exploratory plotting script
-│   └── run_milestone1.py                    # Pipeline runner
+│   ├── feature_engineering.py               # TF-IDF vectorizers & sparse matrix construction
+│   ├── recommendation_engine.py             # Content-Based, SVD CF, and Hybrid models
+│   ├── run_milestone1.py                    # Milestone 1 runner
+│   └── run_pipeline.py                      # Full end-to-end pipeline runner
 ├── requirements.txt                         # Python dependencies
 ├── LICENSE                                  # MIT License
 └── README.md                                # Project documentation
@@ -87,45 +86,34 @@ Visualizations generated during EDA can be found in the [`eda_visualizations/`](
 
 ## Getting Started
 
-### 1. Clone the repository
+### 1. Clone the repository & switch to your branch
 ```bash
-git clone https://github.com/Ayush29-svg/TED-Talks-Recommendation-System-Progress.git
-cd TED-Talks-Recommendation-System-Progress
+git clone https://github.com/springboardmentor620-ai/personalized-ted-talks-recommender.git
+cd personalized-ted-talks-recommender
+git checkout student/Ayush29-svg
 ```
 
 ### 2. Set up virtual environment & install requirements
 ```bash
-python -m venv venv
+python -m venv .venv
 # On Windows:
-venv\Scripts\activate
+.venv\Scripts\activate
 # On macOS/Linux:
-source venv/bin/activate
+source .venv/bin/activate
 
 pip install -r requirements.txt
 ```
 
-### 3. Run the Milestone 1 Pipeline
-To re-run data collection, cleaning, and chart generation:
+### 3. Run the End-to-End Pipeline
+To run data collection, cleaning, feature engineering, and model training:
 ```bash
-python src/run_milestone1.py
+python src/run_pipeline.py
 ```
 
-### 4. Open the Jupyter Notebook
-```bash
-jupyter notebook notebooks/Milestone_1_EDA_and_Preprocessing.ipynb
-```
-
----
-
-## Next Steps: Milestone 2 (Week 3–4)
-
-- **Module 3: Feature Engineering and Vectorization**:
-  - Implement TF-IDF vectorization and word/sentence embeddings on `content_soup` and transcripts.
-  - Construct sparse user-item interaction matrices for collaborative filtering.
-- **Module 4: Recommendation Engine Development**:
-  - Develop content-based similarity models using cosine similarity.
-  - Implement collaborative filtering using Matrix Factorization (SVD / ALS).
-  - Design a hybrid recommendation model combining content and user preferences.
+### 4. Interactive Notebooks
+Explore the step-by-step notebooks:
+- **Milestone 1**: `notebooks/Milestone_1_EDA_and_Preprocessing.ipynb`
+- **Milestone 2**: `notebooks/Milestone_2_Modeling_and_Evaluation.ipynb`
 
 ---
 
