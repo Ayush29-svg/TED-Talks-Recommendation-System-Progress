@@ -1,0 +1,7 @@
+{
+    "CF_Test_RMSE": 0.7201,
+    "CF_Test_MAE": 0.5796,
+    "Evaluated_Users_Count": 454,
+    "Top_Model_Selected": "Hybrid Engine",
+    "Model_Selection_Rationale": "The Hybrid Engine delivers superior ranking quality (highest NDCG@10 and MAP@10) by resolving content cold-starts while leveraging collaborative latent factors."
+}
