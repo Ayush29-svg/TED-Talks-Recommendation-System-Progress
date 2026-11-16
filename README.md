@@ -15,7 +15,7 @@ This project implements an end-to-end recommendation engine combining:
 2. **Collaborative Filtering**: Applies low-rank Matrix Factorization via TruncatedSVD on user-talk interaction matrices to predict ratings and latent interest profiles.
 3. **Hybrid Recommendation Engine**: Blends content similarity and collaborative user affinity signals with an adjustable tuning parameter.
 4. **Offline Evaluation Framework**: Evaluates precision, recall, MAP, NDCG, and RMSE on held-out user cohorts to justify model selection.
-5. **Streamlit Web Application** *(Upcoming in Milestone 4)*: An interactive web interface allowing users to explore recommendations, search by topic/speaker, and view personalized feeds.
+5. **Streamlit Web Application**: An interactive web interface allowing users to explore recommendations, search by topic/speaker, adjust hybrid weights, and view model analytics.
 
 ---
 
@@ -65,6 +65,14 @@ This project implements an end-to-end recommendation engine combining:
   - **Final Model Selection Justification**: The **Hybrid Engine** is selected as the primary production architecture for deployment in the Streamlit application due to its balanced performance, interpretability, and robustness to sparsity.
   - **Generated Evaluation Artifacts**: Saved comparison metrics and plots in [`evaluation_reports/`](evaluation_reports/) and interactive analysis in [`notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb`](notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb).
 
+### Milestone 4: Streamlit Web App Deployment & Documentation (Week 7–8)
+- **Module 6: Streamlit Web Application**:
+  - Implemented in [`src/app.py`](src/app.py) with interactive tabs for exploring recommendations, viewing model performance metrics, and inspecting system architecture.
+  - Features real-time parameter tuning ($\alpha$ slider), talk searching, user profile switching, and topic tag filtering.
+  - Displays recommendation cards with speaker details, talk summaries, topic tags, similarity metrics, and direct links to TED.com.
+- **Module 7: Presentation & Comprehensive Documentation**:
+  - Prepared full technical documentation in [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md) covering all algorithms, design decisions, data pipeline stages, and deployment instructions.
+
 ---
 
 ## Repository Structure
@@ -79,6 +87,8 @@ This project implements an end-to-end recommendation engine combining:
 │       ├── user_item_interactions.csv       # User interaction matrix for collaborative filtering
 │       ├── talk_ratings_matrix.csv          # Community ratings per talk across 14 categories
 │       └── data_summary_stats.json          # Data quality summary metrics
+├── docs/
+│   └── PROJECT_DOCUMENTATION.md             # Comprehensive project documentation
 ├── eda_visualizations/                      # EDA charts and distribution plots
 ├── evaluation_reports/                      # Milestone 3 evaluation metrics and plots
 │   ├── model_comparison_metrics.csv         # Precision, Recall, MAP, NDCG table
@@ -94,6 +104,7 @@ This project implements an end-to-end recommendation engine combining:
 │   ├── Milestone_2_Modeling_and_Evaluation.ipynb # Milestone 2 modeling notebook
 │   └── Milestone_3_Evaluation_and_Model_Selection.ipynb # Milestone 3 evaluation notebook
 ├── src/
+│   ├── app.py                               # Streamlit web application
 │   ├── data_collection.py                   # Dataset ingestion script
 │   ├── data_preprocessing.py                # Preprocessing and text cleaning pipeline
 │   ├── eda_analysis.py                      # Exploratory plotting script
@@ -135,7 +146,13 @@ To run data collection, cleaning, feature engineering, model training, and evalu
 python src/run_pipeline.py
 ```
 
-### 4. Interactive Notebooks
+### 4. Launch the Streamlit Web Application
+```bash
+streamlit run src/app.py
+```
+Open your browser at `http://localhost:8501`.
+
+### 5. Interactive Notebooks
 Explore the step-by-step notebooks:
 - **Milestone 1**: `notebooks/Milestone_1_EDA_and_Preprocessing.ipynb`
 - **Milestone 2**: `notebooks/Milestone_2_Modeling_and_Evaluation.ipynb`
