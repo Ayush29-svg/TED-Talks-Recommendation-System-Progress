@@ -104,7 +104,9 @@ This project implements an end-to-end recommendation engine combining:
 │   ├── Milestone_2_Modeling_and_Evaluation.ipynb # Milestone 2 modeling notebook
 │   └── Milestone_3_Evaluation_and_Model_Selection.ipynb # Milestone 3 evaluation notebook
 ├── src/
-│   ├── app.py                               # Streamlit web application
+│   ├── api.py                               # FastAPI backend REST API service
+│   ├── app.py                               # Streamlit web application frontend
+│   ├── run_system.py                        # Unified launcher for API & Frontend
 │   ├── data_collection.py                   # Dataset ingestion script
 │   ├── data_preprocessing.py                # Preprocessing and text cleaning pipeline
 │   ├── eda_analysis.py                      # Exploratory plotting script
@@ -146,11 +148,26 @@ To run data collection, cleaning, feature engineering, model training, and evalu
 python src/run_pipeline.py
 ```
 
-### 4. Launch the Streamlit Web Application
+### 4. Launch the Integrated Application (API Backend + Frontend)
+
+You can launch both the **FastAPI REST API Backend** and the **Streamlit Frontend** with a single command:
+
 ```bash
-streamlit run src/app.py
+python src/run_system.py
 ```
-Open your browser at `http://localhost:8501`.
+This automatically initializes:
+* **FastAPI Backend REST API**: `http://127.0.0.1:8000` (Interactive Swagger Docs at `http://127.0.0.1:8000/docs`)
+* **Streamlit Web Application**: `http://127.0.0.1:8501`
+
+#### Running Components Individually:
+* **Backend REST API only:**
+  ```bash
+  python -m uvicorn src.api:app --reload
+  ```
+* **Frontend Web App only:**
+  ```bash
+  python -m streamlit run src/app.py
+  ```
 
 ### 5. Interactive Notebooks
 Explore the step-by-step notebooks:

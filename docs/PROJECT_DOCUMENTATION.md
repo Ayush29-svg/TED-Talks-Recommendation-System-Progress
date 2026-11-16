@@ -96,10 +96,10 @@ This project delivers a multi-stage machine learning system that:
 * **Rating Accuracy**: Collaborative Filtering achieved a Test RMSE of **0.7201** and MAE of **0.5796**.
 * **Production Model Selection**: The **Hybrid Engine** was selected because it resolves the cold-start bottleneck inherent in pure collaborative filtering while mitigating the filter bubbles of pure content-based recommenders.
 
-### Module 6: Streamlit Web Deployment
-* **Interactive UI**: Multi-tab interface featuring talk selection, user persona switching, dynamic $\alpha$ weighting, and tag-based filtering.
-* **Rich Metadata Cards**: Renders title, speaker, occupation, duration, views, tags, similarity scores, and direct links to TED.com.
-* **Analytics Dashboard**: Embedded model metrics and offline evaluation charts.
+### Module 6: Full-Stack Integration (FastAPI Backend & Streamlit Frontend)
+* **Backend REST API (`src/api.py`)**: Built with FastAPI and Uvicorn. Exposes REST endpoints (`/health`, `/api/talks`, `/api/talks/{talk_id}`, `/api/users`, `/api/tags`, `/api/recommendations/content`, `/api/recommendations/collaborative`, `/api/recommendations/hybrid`, `/api/metrics`). Includes full CORS support and automated OpenAPI/Swagger documentation (`/docs`).
+* **Frontend Web Client (`src/app.py`)**: Multi-tab Streamlit dashboard communicating asynchronously with the FastAPI backend over HTTP. Includes live API connection status, interactive similarity tuning ($\alpha$), persona selection, topic filters, and rich metadata cards. Supports automatic fallback to direct in-process engine if the API service is stopped.
+* **Unified System Launcher (`src/run_system.py`)**: Orchestrates both the backend Uvicorn server and the Streamlit frontend client with health verification and graceful shutdown.
 
 ---
 
@@ -146,8 +146,14 @@ pip install -r requirements.txt
 python src/run_pipeline.py
 ```
 
-### Launching the Streamlit Web Application
+### Launching the Integrated Application (API Backend + Frontend)
 ```bash
-streamlit run src/app.py
+# Launches both FastAPI Backend (port 8000) and Streamlit Frontend (port 8501):
+python src/run_system.py
 ```
-Access the application in your browser at `http://localhost:8501`.
+* **API Swagger Documentation**: `http://localhost:8000/docs`
+* **Streamlit Web Application**: `http://localhost:8501`
+
+#### Running Components Individually:
+* Backend REST API only: `python -m uvicorn src.api:app --reload`
+* Streamlit Frontend only: `python -m streamlit run src/app.py`
