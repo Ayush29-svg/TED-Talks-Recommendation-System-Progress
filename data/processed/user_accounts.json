@@ -1,0 +1,112 @@
+{
+  "ayush.gupta@gmail.com": {
+    "name": "Ayush Gupta",
+    "username": "@ayush_gupta",
+    "email": "ayush.gupta@gmail.com",
+    "password_hash": "a004b17426bc92a1d83ad378d51926a31c145dc84c2bbce05f909407af40bef7",
+    "provider": "Google",
+    "avatar": "A",
+    "created_at": "2026-10-15",
+    "interests": [
+      "Technology",
+      "Science",
+      "Design",
+      "Innovation"
+    ],
+    "favorites": [
+      1001,
+      1002,
+      1005
+    ],
+    "watch_history": [
+      1001,
+      1003,
+      1010
+    ]
+  },
+  "shivam.yadav@gmail.com": {
+    "name": "Shivam Yadav",
+    "username": "@shivam_yadav",
+    "email": "shivam.yadav@gmail.com",
+    "password_hash": "5dcee17e5aa1152c7fcf38887f31f9ff6f3f8701e738368ba692cad9ac762fe3",
+    "provider": "Google",
+    "avatar": "S",
+    "created_at": "2026-10-20",
+    "interests": [
+      "Business",
+      "Culture",
+      "Psychology"
+    ],
+    "favorites": [
+      1004,
+      1008
+    ],
+    "watch_history": [
+      1004,
+      1007
+    ]
+  },
+  "tester_unit_2026@gmail.com": {
+    "name": "Test User",
+    "username": "@tester_unit_2026",
+    "email": "tester_unit_2026@gmail.com",
+    "password_hash": "58b21f4d746234accf29b7bb7047aecb58076b9d3e0a6b3c8987f844fe84e546",
+    "provider": "Email",
+    "avatar": "T",
+    "created_at": "2026-11-20",
+    "interests": [
+      "Design",
+      "Art"
+    ],
+    "favorites": [
+      1001
+    ],
+    "watch_history": []
+  },
+  "google_test_user@gmail.com": {
+    "name": "Google Tester",
+    "username": "@google_test_user",
+    "email": "google_test_user@gmail.com",
+    "password_hash": "",
+    "provider": "Google",
+    "avatar": "G",
+    "created_at": "2026-11-20",
+    "interests": [
+      "Technology",
+      "Science",
+      "Innovation"
+    ],
+    "favorites": [],
+    "watch_history": []
+  },
+  "tester_toggle_2026@gmail.com": {
+    "name": "Toggle User",
+    "username": "@tester_toggle_2026",
+    "email": "tester_toggle_2026@gmail.com",
+    "password_hash": "bf68617ed269f2205f856bc6c058d9c89afc2606c296544a01e483576ff68b41",
+    "provider": "Email",
+    "avatar": "T",
+    "created_at": "2026-11-20",
+    "interests": [
+      "Design",
+      "Art"
+    ],
+    "favorites": [],
+    "watch_history": []
+  },
+  "tester_toggle_24784@gmail.com": {
+    "name": "Toggle User",
+    "username": "@tester_toggle_24784",
+    "email": "tester_toggle_24784@gmail.com",
+    "password_hash": "bf68617ed269f2205f856bc6c058d9c89afc2606c296544a01e483576ff68b41",
+    "provider": "Email",
+    "avatar": "T",
+    "created_at": "2026-11-20",
+    "interests": [
+      "Design",
+      "Art"
+    ],
+    "favorites": [],
+    "watch_history": []
+  }
+}

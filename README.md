@@ -89,7 +89,8 @@ This project implements an end-to-end recommendation engine combining:
 │       ├── talk_ratings_matrix.csv          # Community ratings per talk across 14 categories
 │       └── data_summary_stats.json          # Data quality summary metrics
 ├── docs/
-│   └── PROJECT_DOCUMENTATION.md             # Comprehensive project documentation
+│   ├── PROJECT_DOCUMENTATION.md             # Comprehensive project documentation
+│   └── TESTING_REPORT.md                    # 21-Test automated testing suite report
 ├── eda_visualizations/                      # EDA charts and distribution plots
 ├── evaluation_reports/                      # Milestone 3 evaluation metrics and plots
 │   ├── model_comparison_metrics.csv         # Precision, Recall, MAP, NDCG table
@@ -99,14 +100,17 @@ This project implements an end-to-end recommendation engine combining:
 │   └── recommendation_tradeoffs_analysis.png # Multi-criteria tradeoff analysis
 ├── models/
 │   ├── feature_artifacts.pkl                # Saved TF-IDF vectorizers & similarity matrices
-│   └── recommendation_models.pkl            # Trained Content-Based, CF, and Hybrid models
+│   ├── recommendation_models.pkl            # Trained Content-Based, CF, and Hybrid models
+│   └── search_model.pkl                     # Semantic & Quote Vector Search Model
 ├── notebooks/
 │   ├── Milestone_1_EDA_and_Preprocessing.ipynb # Milestone 1 notebook
 │   ├── Milestone_2_Modeling_and_Evaluation.ipynb # Milestone 2 modeling notebook
 │   └── Milestone_3_Evaluation_and_Model_Selection.ipynb # Milestone 3 evaluation notebook
 ├── src/
 │   ├── api.py                               # FastAPI backend REST API service
-│   ├── app.py                               # Streamlit web application frontend
+│   ├── app.py                               # TalkWise Streamlit frontend application
+│   ├── auth_manager.py                      # User authentication, registration & profile manager
+│   ├── search_engine.py                     # Semantic & Quote Vector Search Engine
 │   ├── run_system.py                        # Unified launcher for API & Frontend
 │   ├── data_collection.py                   # Dataset ingestion script
 │   ├── data_preprocessing.py                # Preprocessing and text cleaning pipeline
@@ -116,6 +120,8 @@ This project implements an end-to-end recommendation engine combining:
 │   ├── evaluation_metrics.py                # Offline evaluation metrics suite
 │   ├── run_milestone1.py                    # Milestone 1 runner
 │   └── run_pipeline.py                      # Full end-to-end pipeline runner (Milestones 1-3)
+├── tests/
+│   └── test_recommendation_system.py        # Automated test suite (21 unit & integration tests)
 ├── requirements.txt                         # Python dependencies
 ├── LICENSE                                  # MIT License
 └── README.md                                # Project documentation

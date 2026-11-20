@@ -83,7 +83,7 @@ class CollaborativeFilteringRecommender:
         mask = dense > 0
         self.mean_rating = float(dense[mask].mean()) if mask.any() else 3.5
         
-        centered = dense.copy()
+        centered = dense.astype(np.float32).copy()
         centered[mask] -= self.mean_rating
         
         self.user_factors = self.svd.fit_transform(centered).astype(np.float32)

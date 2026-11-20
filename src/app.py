@@ -1,6 +1,8 @@
 """
 TalkWise: Personalized TED Talks Recommendation System
-Modern Full-Stack Application featuring TalkWise UI, YouTube-Style Filters, and Comprehensive Project Presentation
+Modern Full-Stack Application featuring TalkWise UI, Semantic Vector Search,
+Interactive Authentication Staging (Gmail, Google, Apple, Facebook),
+User Profile Page under User DP, and YouTube-Style Filters.
 Author: Ayush Gupta
 """
 import os
@@ -26,9 +28,12 @@ sys.path.append(os.path.join(BASE_DIR, 'src'))
 
 API_BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000")
 
-# Import recommender models for local fallback
+# Import system modules
 import recommendation_engine
 from recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
+import search_engine
+from search_engine import SemanticSearchEngine, load_search_engine
+import auth_manager
 
 current_module = sys.modules[__name__]
 setattr(current_module, 'ContentBasedRecommender', ContentBasedRecommender)
@@ -43,7 +48,7 @@ class ModelUnpickler(pickle.Unpickler):
 
 @st.cache_resource(show_spinner=False)
 def load_assets():
-    """Load cleaned dataset and serialized recommendation models."""
+    """Load cleaned dataset, recommendation models, and semantic search engine."""
     data_path = os.path.join(BASE_DIR, 'data', 'processed', 'ted_talks_cleaned.csv')
     models_path = os.path.join(BASE_DIR, 'models', 'recommendation_models.pkl')
     
@@ -51,9 +56,10 @@ def load_assets():
     with open(models_path, 'rb') as f:
         saved_models = ModelUnpickler(f).load()
         
-    return df_talks, saved_models
+    s_engine = load_search_engine()
+    return df_talks, saved_models, s_engine
 
-df_talks, models_bundle = load_assets()
+df_talks, models_bundle, semantic_engine = load_assets()
 content_model = models_bundle['content_model']
 cf_model = models_bundle['cf_model']
 hybrid_model = models_bundle['hybrid_model']
@@ -115,11 +121,15 @@ def get_card_thumbnail(category: str, talk_id: int) -> str:
 if 'authenticated' not in st.session_state:
     st.session_state.authenticated = True  # Default logged in for immediate evaluation
 if 'current_page' not in st.session_state:
-    st.session_state.current_page = 'browse'  # 'signin', 'onboarding', 'browse', 'for_you', 'about'
+    st.session_state.current_page = 'browse'  # 'signin', 'onboarding', 'browse', 'for_you', 'profile', 'about'
+if 'user_name' not in st.session_state:
+    st.session_state.user_name = 'Ayush Gupta'
 if 'user_email' not in st.session_state:
-    st.session_state.user_email = 'ayush.gupta@example.com'
+    st.session_state.user_email = 'ayush.gupta@gmail.com'
 if 'username' not in st.session_state:
     st.session_state.username = '@ayush_gupta'
+if 'auth_provider' not in st.session_state:
+    st.session_state.auth_provider = 'Google Account'
 if 'user_interests' not in st.session_state:
     st.session_state.user_interests = ['Technology', 'Science', 'Design', 'Innovation']
 if 'selected_category' not in st.session_state:
@@ -131,9 +141,11 @@ if 'sort_by' not in st.session_state:
 if 'page_number' not in st.session_state:
     st.session_state.page_number = 1
 if 'favorites' not in st.session_state:
-    st.session_state.favorites = [1001, 1002]  # Initial demo favorites
+    st.session_state.favorites = [1001, 1002, 1005]  # Initial demo favorites
 if 'seed_talk_id' not in st.session_state:
     st.session_state.seed_talk_id = 1001
+if 'oauth_stage' not in st.session_state:
+    st.session_state.oauth_stage = None  # 'google', 'apple', 'facebook'
 
 # Custom CSS styling matching TalkWise (Image 1) & TED Sign In (Image 2)
 st.markdown("""
@@ -179,15 +191,15 @@ st.markdown("""
         color: #0f172a;
     }
     .user-avatar {
-        width: 22px;
-        height: 22px;
+        width: 26px;
+        height: 26px;
         border-radius: 50%;
         background: linear-gradient(135deg, #e62b1e 0%, #f97316 100%);
         color: white;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 0.7rem;
+        font-size: 0.8rem;
         font-weight: 700;
     }
     
@@ -299,6 +311,16 @@ st.markdown("""
         overflow: hidden;
         flex-grow: 1;
     }
+    .quote-badge-box {
+        background-color: #f8fafc;
+        border-left: 3px solid #e62b1e;
+        padding: 6px 10px;
+        border-radius: 4px;
+        font-size: 0.78rem;
+        color: #334155;
+        font-style: italic;
+        margin-bottom: 10px;
+    }
     .card-footer-stats {
         display: flex;
         align-items: center;
@@ -324,7 +346,7 @@ st.markdown("""
         background-size: cover;
         background-position: center;
         border-radius: 16px;
-        min-height: 520px;
+        min-height: 540px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -345,6 +367,48 @@ st.markdown("""
         letter-spacing: -1px;
     }
     
+    /* Profile Page Header Card */
+    .profile-card {
+        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+        border-radius: 16px;
+        padding: 28px;
+        color: white;
+        margin-bottom: 24px;
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+    }
+    .profile-avatar-large {
+        width: 72px;
+        height: 72px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #e62b1e 0%, #f97316 100%);
+        color: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        font-weight: 800;
+        box-shadow: 0 4px 10px rgba(230, 43, 30, 0.4);
+    }
+    .stat-box {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 10px;
+        padding: 12px 18px;
+        text-align: center;
+    }
+    .stat-val {
+        font-size: 1.4rem;
+        font-weight: 700;
+        color: #ffffff;
+    }
+    .stat-lbl {
+        font-size: 0.78rem;
+        color: #94a3b8;
+        font-weight: 500;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    
     /* YouTube-style Filter Box */
     .yt-filter-box {
         background-color: #f8fafc;
@@ -357,9 +421,9 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
-# NAVIGATION BAR (TalkWise. Brand + Nav Items + Profile / Auth State)
+# NAVIGATION BAR (TalkWise. Brand + Nav Items + Profile Under User DP)
 # -----------------------------------------------------------------------------
-nav_col1, nav_col2, nav_col3 = st.columns([1.5, 3.5, 2.2])
+nav_col1, nav_col2, nav_col3 = st.columns([1.5, 3.2, 2.5])
 
 with nav_col1:
     st.markdown('<div class="talkwise-logo">TalkWise<span>.</span></div>', unsafe_allow_html=True)
@@ -381,14 +445,13 @@ with nav_col2:
 
 with nav_col3:
     if st.session_state.authenticated:
-        p_col1, p_col2 = st.columns([2, 1])
+        p_col1, p_col2 = st.columns([2.0, 1.0])
         with p_col1:
-            st.markdown(f"""
-            <div class="user-profile-badge">
-                <div class="user-avatar">{st.session_state.username[1].upper()}</div>
-                <div>{st.session_state.username}</div>
-            </div>
-            """, unsafe_allow_html=True)
+            # User DP Profile Button
+            dp_label = f"👤 {st.session_state.username}"
+            if st.button(dp_label, key="btn_open_profile", use_container_width=True):
+                st.session_state.current_page = 'profile'
+                st.rerun()
         with p_col2:
             if st.button("Logout", key="btn_logout", use_container_width=True):
                 st.session_state.authenticated = False
@@ -402,7 +465,7 @@ with nav_col3:
 st.markdown("<hr style='margin-top: 4px; margin-bottom: 20px; border-color: #f1f5f9;' />", unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
-# PAGE 1: SIGN IN / AUTHENTICATION (Exact replica of Image 2)
+# PAGE 1: SIGN IN / REGISTRATION / OAUTH STAGING (Image 2 Replica)
 # -----------------------------------------------------------------------------
 if st.session_state.current_page == 'signin' or not st.session_state.authenticated:
     hero_col, form_col = st.columns([1.1, 1], gap="large")
@@ -419,55 +482,254 @@ if st.session_state.current_page == 'signin' or not st.session_state.authenticat
         st.markdown("### Sign in or create your account below")
         st.caption("Access personalized recommendations, follow topic interests, and save talks.")
         
-        email_input = st.text_input("Email address", value=st.session_state.user_email, placeholder="name@example.com")
+        auth_tab1, auth_tab2 = st.tabs(["🔑 Sign In", "📝 Create Genuine Account"])
         
-        c_btn1, c_btn2 = st.columns(2)
-        with c_btn1:
-            if st.button("Continue", type="primary", use_container_width=True):
-                if email_input:
-                    st.session_state.user_email = email_input
-                    st.session_state.username = f"@{email_input.split('@')[0]}"
+        # Tab 1: Sign in with existing credentials
+        with auth_tab1:
+            si_email = st.text_input("Gmail or Email address", value=st.session_state.user_email, key="si_email_field", placeholder="name@gmail.com")
+            si_pass = st.text_input("Password", type="password", value="Ayush@123" if si_email == "ayush.gupta@gmail.com" else "", key="si_pass_field")
+            
+            c_btn1, c_btn2 = st.columns(2)
+            with c_btn1:
+                if st.button("Sign In", type="primary", key="btn_signin_submit", use_container_width=True):
+                    res = auth_manager.authenticate_user(si_email, si_pass)
+                    if res['success']:
+                        u = res['user']
+                        st.session_state.authenticated = True
+                        st.session_state.user_name = u['name']
+                        st.session_state.user_email = u['email']
+                        st.session_state.username = u['username']
+                        st.session_state.auth_provider = u.get('provider', 'Email & Password')
+                        st.session_state.user_interests = u.get('interests', ['Technology', 'Science'])
+                        st.session_state.favorites = u.get('favorites', [1001, 1002])
+                        st.session_state.current_page = 'browse'
+                        st.success(f"Welcome back, {u['name']}!")
+                        st.rerun()
+                    else:
+                        st.error(res.get('error', 'Authentication failed.'))
+            with c_btn2:
+                if st.button("⚡ Quick Sign In as Ayush", key="btn_quick_ayush", use_container_width=True):
                     st.session_state.authenticated = True
-                    st.session_state.current_page = 'onboarding'
-                    st.success("Signed in successfully!")
+                    st.session_state.user_name = "Ayush Gupta"
+                    st.session_state.user_email = "ayush.gupta@gmail.com"
+                    st.session_state.username = "@ayush_gupta"
+                    st.session_state.auth_provider = "Google Account"
+                    st.session_state.user_interests = ["Technology", "Science", "Design", "Innovation"]
+                    st.session_state.favorites = [1001, 1002, 1005]
+                    st.session_state.current_page = 'browse'
                     st.rerun()
+
+        # Tab 2: Create a genuine user account
+        with auth_tab2:
+            reg_name = st.text_input("Full Name", placeholder="e.g. Ayush Gupta", key="reg_name_input")
+            reg_email = st.text_input("Gmail or Email ID", placeholder="e.g. ayush.gupta@gmail.com", key="reg_email_input")
+            reg_pass1 = st.text_input("Choose Password", type="password", key="reg_pass1_input", help="Minimum 6 characters")
+            reg_pass2 = st.text_input("Confirm Password", type="password", key="reg_pass2_input")
+            
+            if st.button("Create Account & Join TalkWise", type="primary", key="btn_register_submit", use_container_width=True):
+                if not reg_name or not reg_email or not reg_pass1:
+                    st.error("Please fill in all registration fields.")
+                elif reg_pass1 != reg_pass2:
+                    st.error("Passwords do not match.")
                 else:
-                    st.error("Please enter a valid email address.")
-                    
-        with c_btn2:
-            if st.button("⚡ Quick Sign In as Ayush", use_container_width=True):
-                st.session_state.user_email = "ayush.gupta@example.com"
-                st.session_state.username = "@ayush_gupta"
-                st.session_state.authenticated = True
-                st.session_state.current_page = 'onboarding'
-                st.rerun()
+                    reg_res = auth_manager.register_user(reg_name, reg_email, reg_pass1, provider="Email & Password")
+                    if reg_res['success']:
+                        u = reg_res['user']
+                        st.session_state.authenticated = True
+                        st.session_state.user_name = u['name']
+                        st.session_state.user_email = u['email']
+                        st.session_state.username = u['username']
+                        st.session_state.auth_provider = "Email & Password"
+                        st.session_state.user_interests = u['interests']
+                        st.session_state.favorites = []
+                        st.session_state.current_page = 'onboarding'
+                        st.success(f"Genuine Account created successfully for {u['name']}!")
+                        st.rerun()
+                    else:
+                        st.error(reg_res.get('error', 'Registration failed.'))
 
         st.markdown("<div style='text-align: center; margin: 20px 0; color: #94a3b8; font-size: 0.85rem;'>───────── Or continue with ─────────</div>", unsafe_allow_html=True)
         
-        # Social OAuth simulations
-        if st.button(" &nbsp; Continue with Apple", use_container_width=True):
-            st.session_state.user_email = "apple.user@icloud.com"
-            st.session_state.username = "@apple_user"
-            st.session_state.authenticated = True
-            st.session_state.current_page = 'onboarding'
-            st.rerun()
-            
-        if st.button("🇬 &nbsp; Continue with Google", use_container_width=True):
-            st.session_state.user_email = "google.user@gmail.com"
-            st.session_state.username = "@google_user"
-            st.session_state.authenticated = True
-            st.session_state.current_page = 'onboarding'
-            st.rerun()
-            
-        if st.button("🇫 &nbsp; Continue with Facebook", use_container_width=True):
-            st.session_state.user_email = "fb.user@facebook.com"
-            st.session_state.username = "@fb_user"
-            st.session_state.authenticated = True
-            st.session_state.current_page = 'onboarding'
-            st.rerun()
+        # Interactive OAuth Staging for Google, Apple, and Facebook
+        oa1, oa2, oa3 = st.columns(3)
+        with oa1:
+            if st.button("🇬 &nbsp; Google", key="oauth_btn_google", use_container_width=True):
+                st.session_state.oauth_stage = 'google'
+        with oa2:
+            if st.button(" &nbsp; Apple", key="oauth_btn_apple", use_container_width=True):
+                st.session_state.oauth_stage = 'apple'
+        with oa3:
+            if st.button("🇫 &nbsp; Facebook", key="oauth_btn_facebook", use_container_width=True):
+                st.session_state.oauth_stage = 'facebook'
+
+        # Render OAuth staging modal if clicked
+        if st.session_state.oauth_stage == 'google':
+            st.info("🔐 **Google Identity Staging**: Select account to continue to TalkWise")
+            g_email = st.text_input("Enter Gmail ID", value="ayush.gupta@gmail.com", key="g_oauth_email")
+            g_name = st.text_input("Google Account Name", value="Ayush Gupta", key="g_oauth_name")
+            if st.button("Verify & Sign In with Google", key="btn_confirm_google", type="primary"):
+                user_res = auth_manager.oauth_login("Google Account", g_email, g_name)
+                u = user_res['user']
+                st.session_state.authenticated = True
+                st.session_state.user_name = u['name']
+                st.session_state.user_email = u['email']
+                st.session_state.username = u['username']
+                st.session_state.auth_provider = "Google Account"
+                st.session_state.user_interests = u.get('interests', ["Technology", "Science"])
+                st.session_state.favorites = u.get('favorites', [1001, 1002])
+                st.session_state.oauth_stage = None
+                st.session_state.current_page = 'browse'
+                st.rerun()
+
+        elif st.session_state.oauth_stage == 'apple':
+            st.info(" **Apple ID Staging**: Continue with Apple Identity")
+            a_email = st.text_input("Apple ID Email", value="ayush.apple@icloud.com", key="a_oauth_email")
+            if st.button("Sign In with Apple ID", key="btn_confirm_apple", type="primary"):
+                user_res = auth_manager.oauth_login("Apple ID", a_email, "Apple User")
+                u = user_res['user']
+                st.session_state.authenticated = True
+                st.session_state.user_name = u['name']
+                st.session_state.user_email = u['email']
+                st.session_state.username = u['username']
+                st.session_state.auth_provider = "Apple ID"
+                st.session_state.oauth_stage = None
+                st.session_state.current_page = 'browse'
+                st.rerun()
+
+        elif st.session_state.oauth_stage == 'facebook':
+            st.info("🇫 **Facebook Login Staging**: Continue with Meta Identity")
+            fb_email = st.text_input("Facebook Email / Phone", value="ayush.fb@facebook.com", key="fb_oauth_email")
+            if st.button("Sign In with Facebook", key="btn_confirm_fb", type="primary"):
+                user_res = auth_manager.oauth_login("Facebook", fb_email, "Facebook User")
+                u = user_res['user']
+                st.session_state.authenticated = True
+                st.session_state.user_name = u['name']
+                st.session_state.user_email = u['email']
+                st.session_state.username = u['username']
+                st.session_state.auth_provider = "Facebook"
+                st.session_state.oauth_stage = None
+                st.session_state.current_page = 'browse'
+                st.rerun()
 
 # -----------------------------------------------------------------------------
-# PAGE 2: INTEREST CATEGORIES ONBOARDING
+# PAGE 2: USER PROFILE PAGE (Under User DP)
+# -----------------------------------------------------------------------------
+elif st.session_state.current_page == 'profile':
+    st.markdown("## 👤 User Profile & Account Settings")
+    st.caption("Manage your verified TED identity, favorite saved talks, and personalized interest preferences.")
+    
+    # Large User Profile Banner
+    st.markdown(f"""
+    <div class="profile-card">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px;">
+            <div style="display: flex; align-items: center; gap: 20px;">
+                <div class="profile-avatar-large">{st.session_state.user_name[0].upper()}</div>
+                <div>
+                    <h2 style="margin: 0; font-size: 1.6rem; color: #ffffff;">{st.session_state.user_name}</h2>
+                    <div style="color: #94a3b8; font-size: 0.95rem; margin-top: 2px;">{st.session_state.username} &bull; {st.session_state.user_email}</div>
+                    <div style="margin-top: 8px;">
+                        <span style="background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); padding: 3px 10px; border-radius: 12px; font-size: 0.78rem; font-weight: 600;">
+                            ✔ Verified {st.session_state.auth_provider}
+                        </span>
+                    </div>
+                </div>
+            </div>
+            <div style="display: flex; gap: 14px;">
+                <div class="stat-box">
+                    <div class="stat-val">{len(st.session_state.favorites)}</div>
+                    <div class="stat-lbl">Saved Talks</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-val">{len(st.session_state.user_interests)}</div>
+                    <div class="stat-lbl">Interests</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-val">2,628</div>
+                    <div class="stat-lbl">Catalog Talks</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    p_tab1, p_tab2 = st.tabs(["⭐ Saved & Favorite Talks", "🎯 Manage Topic Interests"])
+    
+    # Tab 1: Saved Favorites Gallery
+    with p_tab1:
+        fav_ids = st.session_state.favorites
+        if not fav_ids:
+            st.info("You haven't saved any talks yet. Browse talks and click the '🤍 Favorite' button on any talk to save it here.")
+        else:
+            fav_talks = df_talks[df_talks['talk_id'].isin(fav_ids)]
+            st.markdown(f"### You have **{len(fav_talks)}** saved talks in your library")
+            
+            grid_rows = [fav_talks.iloc[i:i+3] for i in range(0, len(fav_talks), 3)]
+            for row_items in grid_rows:
+                c_cols = st.columns(3)
+                for col_idx, (_, talk) in enumerate(row_items.iterrows()):
+                    with c_cols[col_idx]:
+                        tid = int(talk['talk_id'])
+                        category = get_primary_category(talk['tags_string'])
+                        thumb_url = get_card_thumbnail(category, tid)
+                        st.markdown(f"""
+                        <div class="talk-card-wrapper">
+                            <div class="thumbnail-box">
+                                <img class="thumbnail-img" src="{thumb_url}" alt="talk thumbnail" />
+                                <div class="tag-badge">{category}</div>
+                                <div class="duration-badge">⏱ {int(talk['duration_minutes'])} min</div>
+                            </div>
+                            <div class="card-body">
+                                <div class="speaker-label">{talk['main_speaker']}</div>
+                                <div class="talk-headline">{talk['title']}</div>
+                                <div class="description-snip">{talk['description']}</div>
+                                <div class="card-footer-stats">
+                                    <span>👁 {int(talk['views']):,} views</span>
+                                    <a class="watch-link" href="{talk.get('url', 'https://www.ted.com')}" target="_blank">Watch Talk ↗</a>
+                                </div>
+                            </div>
+                        </div>
+                        """, unsafe_allow_html=True)
+                        
+                        rf_c1, rf_c2 = st.columns(2)
+                        with rf_c1:
+                            if st.button("🗑️ Remove", key=f"prof_rem_fav_{tid}", use_container_width=True):
+                                st.session_state.favorites.remove(tid)
+                                auth_manager.toggle_user_favorite(st.session_state.user_email, tid)
+                                st.rerun()
+                        with rf_c2:
+                            if st.button("✨ Similar", key=f"prof_sim_{tid}", use_container_width=True):
+                                st.session_state.seed_talk_id = tid
+                                st.session_state.current_page = 'for_you'
+                                st.rerun()
+
+    # Tab 2: Manage Interests
+    with p_tab2:
+        st.markdown("### Update Your Topic Interests")
+        st.caption("Select categories to dynamically guide your personalized recommendations.")
+        
+        all_available = TOPIC_CATEGORIES[1:]
+        cols = st.columns(4)
+        new_interests = []
+        for idx, cat in enumerate(all_available):
+            c = cols[idx % 4]
+            with c:
+                is_active = cat in st.session_state.user_interests
+                if st.checkbox(cat, value=is_active, key=f"prof_int_{cat}"):
+                    new_interests.append(cat)
+                    
+        if st.button("Save Updated Interests", type="primary"):
+            st.session_state.user_interests = new_interests if new_interests else ["Technology", "Science"]
+            auth_manager.update_user_interests(st.session_state.user_email, st.session_state.user_interests)
+            st.success("Interests saved successfully!")
+            st.rerun()
+            
+    st.markdown("---")
+    if st.button("← Back to Browse Talks", type="secondary"):
+        st.session_state.current_page = 'browse'
+        st.rerun()
+
+# -----------------------------------------------------------------------------
+# PAGE 3: INTEREST CATEGORIES ONBOARDING
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'onboarding':
     st.markdown("## 🎯 Choose Your Areas of Interest")
@@ -475,9 +737,8 @@ elif st.session_state.current_page == 'onboarding':
     st.markdown("---")
     
     selected_interests = list(st.session_state.user_interests)
-    
     cols = st.columns(4)
-    all_available = TOPIC_CATEGORIES[1:]  # Exclude 'All Topics'
+    all_available = TOPIC_CATEGORIES[1:]
     
     icons = {
         'Technology': '💻', 'Science': '🧬', 'Design': '🎨', 'Business': '📈',
@@ -500,14 +761,15 @@ elif st.session_state.current_page == 'onboarding':
     with c_save1:
         if st.button("Save & Browse Talks →", type="primary", use_container_width=True):
             st.session_state.user_interests = updated_interests if updated_interests else ['Technology', 'Science']
+            auth_manager.update_user_interests(st.session_state.user_email, st.session_state.user_interests)
             st.session_state.current_page = 'browse'
             st.success("Preferences saved!")
             st.rerun()
     with c_save2:
-        st.caption(f"Selected **{len(updated_interests)}** topic categories. You can update these anytime.")
+        st.caption(f"Selected **{len(updated_interests)}** topic categories. You can update these anytime in your profile.")
 
 # -----------------------------------------------------------------------------
-# PAGE 3: BROWSE TALKS (Exact layout of Image 1 & 3)
+# PAGE 4: BROWSE TALKS (Semantic & Quote Search + Category Pills)
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'browse':
     
@@ -518,7 +780,7 @@ elif st.session_state.current_page == 'browse':
         search_term = st.text_input(
             "Search talks",
             value=st.session_state.search_query,
-            placeholder="Search by topic, keyword, or speaker (e.g. how to learn, creativity, AI)...",
+            placeholder="Search by single word, full sentence, or any quote (e.g. 'if you are not prepared to be wrong', 'sleep', 'AI')...",
             label_visibility="collapsed"
         )
         if search_term != st.session_state.search_query:
@@ -551,33 +813,37 @@ elif st.session_state.current_page == 'browse':
                 st.rerun()
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # Filter dataset
-    filtered_df = df_talks.copy()
+    # -------------------------------------------------------------------------
+    # SEARCH MODEL DISPATCH: Semantic Vector Search for Words, Sentences & Quotes
+    # -------------------------------------------------------------------------
+    is_semantic_search = bool(st.session_state.search_query and st.session_state.search_query.strip())
     
-    # 1. Category Filter
-    if st.session_state.selected_category != 'All Topics':
-        kw = 'global' if st.session_state.selected_category == 'Global Issues' else st.session_state.selected_category.lower()
-        filtered_df = filtered_df[filtered_df['tags_string'].str.contains(kw, case=False, na=False)]
+    if is_semantic_search:
+        # Run trained Semantic Search Model
+        search_results_df = semantic_engine.search(st.session_state.search_query, top_n=60)
+        filtered_df = search_results_df if not search_results_df.empty else pd.DataFrame()
         
-    # 2. Text Search Filter
-    if st.session_state.search_query:
-        q = st.session_state.search_query.strip().lower()
-        filtered_df = filtered_df[
-            filtered_df['title'].str.lower().str.contains(q, na=False) |
-            filtered_df['main_speaker'].str.lower().str.contains(q, na=False) |
-            filtered_df['description'].str.lower().str.contains(q, na=False) |
-            filtered_df['tags_string'].str.lower().str.contains(q, na=False)
-        ]
-
-    # 3. Sorting
-    if st.session_state.sort_by == "Most Viewed":
-        filtered_df = filtered_df.sort_values(by='views', ascending=False)
-    elif st.session_state.sort_by == "Duration (Short)":
-        filtered_df = filtered_df.sort_values(by='duration_minutes', ascending=True)
-    elif st.session_state.sort_by == "Duration (Long)":
-        filtered_df = filtered_df.sort_values(by='duration_minutes', ascending=False)
-    elif st.session_state.sort_by == "Newest":
-        filtered_df = filtered_df.sort_values(by='published_date', ascending=False)
+        # Category Filter on Search Results
+        if not filtered_df.empty and st.session_state.selected_category != 'All Topics':
+            kw = 'global' if st.session_state.selected_category == 'Global Issues' else st.session_state.selected_category.lower()
+            filtered_df = filtered_df[filtered_df['tags_string'].str.contains(kw, case=False, na=False)]
+    else:
+        filtered_df = df_talks.copy()
+        
+        # Category Filter
+        if st.session_state.selected_category != 'All Topics':
+            kw = 'global' if st.session_state.selected_category == 'Global Issues' else st.session_state.selected_category.lower()
+            filtered_df = filtered_df[filtered_df['tags_string'].str.contains(kw, case=False, na=False)]
+            
+        # Sorting
+        if st.session_state.sort_by == "Most Viewed":
+            filtered_df = filtered_df.sort_values(by='views', ascending=False)
+        elif st.session_state.sort_by == "Duration (Short)":
+            filtered_df = filtered_df.sort_values(by='duration_minutes', ascending=True)
+        elif st.session_state.sort_by == "Duration (Long)":
+            filtered_df = filtered_df.sort_values(by='duration_minutes', ascending=False)
+        elif st.session_state.sort_by == "Newest":
+            filtered_df = filtered_df.sort_values(by='published_date', ascending=False)
 
     total_results = len(filtered_df)
     page_size = 9
@@ -588,10 +854,13 @@ elif st.session_state.current_page == 'browse':
     
     page_talks = filtered_df.iloc[start_idx:end_idx]
 
-    # Status summary line (Image 1: "Showing 18 of 80 talks | Page 1 of 5")
+    # Status summary line (Image 1: "Showing 9 of 2,628 talks | Page 1 of 292")
     stat_col1, stat_col2 = st.columns([1, 1])
     with stat_col1:
-        st.markdown(f"<span style='color: #64748b; font-size: 0.9rem;'>Showing <b>{len(page_talks)}</b> of <b>{total_results:,}</b> talks</span>", unsafe_allow_html=True)
+        if is_semantic_search:
+            st.markdown(f"<span style='color: #059669; font-size: 0.9rem;'>⚡ Semantic Search Results for <b>\"{st.session_state.search_query}\"</b> &bull; Found <b>{total_results}</b> matches</span>", unsafe_allow_html=True)
+        else:
+            st.markdown(f"<span style='color: #64748b; font-size: 0.9rem;'>Showing <b>{len(page_talks)}</b> of <b>{total_results:,}</b> talks in <b>{st.session_state.selected_category}</b></span>", unsafe_allow_html=True)
     with stat_col2:
         st.markdown(f"<div style='text-align: right; color: #64748b; font-size: 0.9rem;'>Page <b>{current_p}</b> of <b>{total_pages}</b></div>", unsafe_allow_html=True)
 
@@ -599,7 +868,7 @@ elif st.session_state.current_page == 'browse':
 
     # 3-Column Card Grid (Matching Image 1 cards)
     if total_results == 0:
-        st.warning("No talks found matching your criteria. Try selecting another category or searching for different keywords.")
+        st.warning("No talks found matching your criteria. Try entering another quote, word, or selecting a different category.")
     else:
         grid_rows = [page_talks.iloc[i:i+3] for i in range(0, len(page_talks), 3)]
         for row_items in grid_rows:
@@ -612,6 +881,10 @@ elif st.session_state.current_page == 'browse':
                     duration_str = f"{int(talk['duration_minutes'])} min"
                     is_fav = tid in st.session_state.favorites
                     
+                    matched_q_html = ""
+                    if is_semantic_search and 'matched_quote' in talk and pd.notna(talk['matched_quote']):
+                        matched_q_html = f'<div class="quote-badge-box">💬 Matched Quote / Excerpt: {talk["matched_quote"]}</div>'
+                    
                     st.markdown(f"""
                     <div class="talk-card-wrapper">
                         <div class="thumbnail-box">
@@ -620,11 +893,12 @@ elif st.session_state.current_page == 'browse':
                             <div class="duration-badge">⏱ {duration_str}</div>
                         </div>
                         <div class="card-body">
-                            <div class="speaker-label">{talk['main_speaker']}</div>
+                            <div class="speaker-label">{talk['main_speaker']} &bull; {talk.get('speaker_occupation', '')}</div>
                             <div class="talk-headline">{talk['title']}</div>
-                            <div class="description-snip">{talk['description']}</div>
+                            {matched_q_html}
+                            <div class="description-snip">{talk.get('description', '')}</div>
                             <div class="card-footer-stats">
-                                <span>👁 {int(talk['views']):,} views</span>
+                                <span>👁 {int(talk.get('views', 0)):,} views</span>
                                 <a class="watch-link" href="{talk.get('url', 'https://www.ted.com')}" target="_blank">Watch Talk ↗</a>
                             </div>
                         </div>
@@ -640,6 +914,7 @@ elif st.session_state.current_page == 'browse':
                                 st.session_state.favorites.remove(tid)
                             else:
                                 st.session_state.favorites.append(tid)
+                            auth_manager.toggle_user_favorite(st.session_state.user_email, tid)
                             st.rerun()
                     with b_col2:
                         if st.button("✨ Similar Talks", key=f"sim_btn_{tid}", use_container_width=True):
@@ -662,7 +937,7 @@ elif st.session_state.current_page == 'browse':
             st.rerun()
 
 # -----------------------------------------------------------------------------
-# PAGE 4: FOR YOU (YouTube-Style Filter & Sort Categories)
+# PAGE 5: FOR YOU (YouTube-Style Filter & Sort Categories)
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'for_you':
     st.markdown("## ✨ Personalized Recommendations For You")
@@ -802,7 +1077,7 @@ elif st.session_state.current_page == 'for_you':
         st.info("Generating personalized recommendations...")
 
 # -----------------------------------------------------------------------------
-# PAGE 5: ABOUT PROJECT (Complete Project Information & Documentation)
+# PAGE 6: ABOUT PROJECT (Complete Project Information & Documentation)
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'about':
     st.markdown("# 💡 Personalized TED Talks Recommendation System")
@@ -821,7 +1096,8 @@ elif st.session_state.current_page == 'about':
     3. **Dynamic Hybrid Fusion Engine** balancing semantic similarity with community affinity scores:
        $$\\text{Score}_{\\text{hybrid}} = \\alpha \\cdot \\text{Sim}_{\\text{content}} + (1 - \\alpha) \\cdot \\text{Rating}_{\\text{norm}}$$
     4. **Offline Evaluation Framework** rigorously tracking Precision@K, Recall@K, MAP@K, and NDCG@K across $K \\in \\{5, 10, 15, 20\\}$, achieving a Test RMSE of **0.7201** and MAE of **0.5796**.
-    5. **Full-Stack Production Deployment** pairing a high-performance **FastAPI REST Backend** (`src/api.py`) with this modern **TalkWise Streamlit Client** (`src/app.py`).
+    5. **Semantic & Quote Vector Search Engine** capable of resolving single keywords, full natural language questions, and verbatim spoken quotes.
+    6. **Full-Stack Production Deployment** pairing a high-performance **FastAPI REST Backend** (`src/api.py`) with this modern **TalkWise Streamlit Client** (`src/app.py`).
     """)
     
     # System Architecture Diagram
@@ -839,13 +1115,15 @@ elif st.session_state.current_page == 'about':
       [ Feature Engineering & Vectorization ]
      ├── Content Soup TF-IDF (5,000 features, sublinear TF)
      ├── Transcript TF-IDF (8,000 vocabulary)
+     ├── Quote & Semantic Search Vectorizer (15,000 unigram/bigram features)
      └── Sparse CSR Interaction Matrix (500 users × 2,628 talks)
                 │
                 ▼
-     [ Recommendation Engine ]
+     [ Recommendation & Search Engine ]
      ├── Content-Based Filtering (Cosine Similarity)
      ├── Collaborative Filtering (TruncatedSVD 25 Components)
-     └── Hybrid Fusion (Dynamic Blended Scoring & Cold-Start Resolution)
+     ├── Hybrid Fusion (Dynamic Blended Scoring & Cold-Start Resolution)
+     └── Semantic & Quote Search Model (Words, Sentences, Verbatim Quotes)
                 │
                 ▼
      [ Offline Evaluation Suite ]
@@ -893,6 +1171,7 @@ elif st.session_state.current_page == 'about':
         * **Hybrid Model**: Weighted combination formula:
           $$\\text{Score}_{\\text{hybrid}} = \\alpha \\cdot \\text{Sim}_{\\text{content}} + (1 - \\alpha) \\cdot \\text{Rating}_{\\text{norm}}$$
           Balances topic similarity with predicted user tastes while filtering previously watched talks.
+        * **Semantic & Quote Search Engine**: Vectorizes queries across transcripts, titles, descriptions, and memorable quotes to resolve single words, natural language sentences, and famous quotes.
         """)
 
     with st.expander("📈 Module 5: Evaluation Metrics & Offline Benchmarks", expanded=True):
@@ -905,7 +1184,7 @@ elif st.session_state.current_page == 'about':
     with st.expander("🌐 Module 6: Full-Stack Integration & Deployment", expanded=True):
         st.markdown("""
         * **FastAPI Backend REST API (`src/api.py`)**: Built with FastAPI and Uvicorn. Exposes REST endpoints (`/health`, `/api/talks`, `/api/talks/{talk_id}`, `/api/users`, `/api/tags`, `/api/recommendations/content`, `/api/recommendations/collaborative`, `/api/recommendations/hybrid`, `/api/metrics`). Includes full CORS support and automated OpenAPI/Swagger documentation (`/docs`).
-        * **TalkWise Frontend Web Client (`src/app.py`)**: Multi-tab Streamlit dashboard with split-screen TED sign-in, interest onboarding, horizontal category filter pills, YouTube-style sorting and duration filters, and responsive 3-column video cards.
+        * **TalkWise Frontend Web Client (`src/app.py`)**: Multi-tab Streamlit dashboard with split-screen TED sign-in, genuine Gmail and password authentication, Google/Apple/Facebook auth staging, dedicated User Profile under DP, horizontal category filter pills, YouTube-style sorting and duration filters, and responsive 3-column video cards.
         * **Unified System Launcher (`src/run_system.py`)**: Orchestrates both the backend Uvicorn server and the Streamlit frontend client with health verification and graceful shutdown.
         """)
 
@@ -969,8 +1248,8 @@ python -m venv .venv
 .venv\\Scripts\\activate
 pip install -r requirements.txt
 
-# 3. Run the complete pipeline (data collection, preprocessing, EDA, modeling, evaluation)
-python src/run_pipeline.py
+# 3. Run the automated test suite (21 unit tests across all modules)
+python -m unittest tests/test_recommendation_system.py
 
 # 4. Launch the application (Unified API + TalkWise Frontend)
 python src/run_system.py
