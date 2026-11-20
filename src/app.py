@@ -1,6 +1,6 @@
 """
 TalkWise: Personalized TED Talks Recommendation System
-Modern Full-Stack Application featuring TalkWise UI, Category Filtering, and TED Authentication Flow
+Modern Full-Stack Application featuring TalkWise UI, YouTube-Style Filters, and Comprehensive Project Presentation
 Author: Ayush Gupta
 """
 import os
@@ -113,9 +113,9 @@ def get_card_thumbnail(category: str, talk_id: int) -> str:
 
 # Initialize session state variables
 if 'authenticated' not in st.session_state:
-    st.session_state.authenticated = True  # Default logged in for smooth immediate evaluation
+    st.session_state.authenticated = True  # Default logged in for immediate evaluation
 if 'current_page' not in st.session_state:
-    st.session_state.current_page = 'browse'  # 'signin', 'onboarding', 'browse', 'for_you', 'analytics', 'about'
+    st.session_state.current_page = 'browse'  # 'signin', 'onboarding', 'browse', 'for_you', 'about'
 if 'user_email' not in st.session_state:
     st.session_state.user_email = 'ayush.gupta@example.com'
 if 'username' not in st.session_state:
@@ -134,8 +134,6 @@ if 'favorites' not in st.session_state:
     st.session_state.favorites = [1001, 1002]  # Initial demo favorites
 if 'seed_talk_id' not in st.session_state:
     st.session_state.seed_talk_id = 1001
-if 'hybrid_alpha' not in st.session_state:
-    st.session_state.hybrid_alpha = 0.65
 
 # Custom CSS styling matching TalkWise (Image 1) & TED Sign In (Image 2)
 st.markdown("""
@@ -168,23 +166,6 @@ st.markdown("""
     .talkwise-logo span {
         color: #e62b1e;
     }
-    .nav-links {
-        display: flex;
-        gap: 28px;
-        align-items: center;
-    }
-    .nav-item {
-        color: #4b5563;
-        font-weight: 600;
-        font-size: 0.95rem;
-        cursor: pointer;
-        text-decoration: none;
-        transition: color 0.15s ease;
-    }
-    .nav-item:hover, .nav-item-active {
-        color: #0f172a;
-        font-weight: 700;
-    }
     .user-profile-badge {
         display: inline-flex;
         align-items: center;
@@ -208,14 +189,6 @@ st.markdown("""
         justify-content: center;
         font-size: 0.7rem;
         font-weight: 700;
-    }
-    
-    /* Search Bar */
-    .search-container {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 18px;
     }
     
     /* Category Filter Pills */
@@ -371,41 +344,14 @@ st.markdown("""
         color: #e62b1e;
         letter-spacing: -1px;
     }
-    .social-auth-btn {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 12px;
-        width: 100%;
-        padding: 11px 16px;
-        border-radius: 8px;
-        font-size: 0.95rem;
-        font-weight: 600;
-        cursor: pointer;
-        margin-bottom: 12px;
-        border: 1px solid #e2e8f0;
-        background-color: #ffffff;
-        color: #1e293b;
-        transition: background-color 0.15s ease;
-    }
-    .social-auth-btn:hover {
+    
+    /* YouTube-style Filter Box */
+    .yt-filter-box {
         background-color: #f8fafc;
-        border-color: #cbd5e1;
-    }
-    .interest-chip {
-        padding: 10px 18px;
+        border: 1px solid #e2e8f0;
         border-radius: 12px;
-        border: 2px solid #e2e8f0;
-        background: #ffffff;
-        cursor: pointer;
-        text-align: center;
-        font-weight: 600;
-        transition: all 0.15s ease;
-    }
-    .interest-chip.active {
-        border-color: #e62b1e;
-        background: #fef2f2;
-        color: #e62b1e;
+        padding: 16px 20px 8px 20px;
+        margin-bottom: 22px;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -419,7 +365,7 @@ with nav_col1:
     st.markdown('<div class="talkwise-logo">TalkWise<span>.</span></div>', unsafe_allow_html=True)
 
 with nav_col2:
-    n1, n2, n3, n4 = st.columns(4)
+    n1, n2, n3 = st.columns(3)
     with n1:
         if st.button("✨ For You", key="nav_foryou", use_container_width=True):
             st.session_state.current_page = 'for_you'
@@ -429,11 +375,7 @@ with nav_col2:
             st.session_state.current_page = 'browse'
             st.rerun()
     with n3:
-        if st.button("Analytics", key="nav_analytics", use_container_width=True):
-            st.session_state.current_page = 'analytics'
-            st.rerun()
-    with n4:
-        if st.button("About", key="nav_about", use_container_width=True):
+        if st.button("ℹ️ About Project", key="nav_about", use_container_width=True):
             st.session_state.current_page = 'about'
             st.rerun()
 
@@ -534,7 +476,6 @@ elif st.session_state.current_page == 'onboarding':
     
     selected_interests = list(st.session_state.user_interests)
     
-    # 3x4 Grid for categories
     cols = st.columns(4)
     all_available = TOPIC_CATEGORIES[1:]  # Exclude 'All Topics'
     
@@ -563,7 +504,7 @@ elif st.session_state.current_page == 'onboarding':
             st.success("Preferences saved!")
             st.rerun()
     with c_save2:
-        st.caption(f"Selected **{len(updated_interests)}** topic categories. You can update these anytime in your profile.")
+        st.caption(f"Selected **{len(updated_interests)}** topic categories. You can update these anytime.")
 
 # -----------------------------------------------------------------------------
 # PAGE 3: BROWSE TALKS (Exact layout of Image 1 & 3)
@@ -721,138 +662,326 @@ elif st.session_state.current_page == 'browse':
             st.rerun()
 
 # -----------------------------------------------------------------------------
-# PAGE 4: FOR YOU (Personalized Recommendations Engine)
+# PAGE 4: FOR YOU (YouTube-Style Filter & Sort Categories)
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'for_you':
     st.markdown("## ✨ Personalized Recommendations For You")
     st.markdown(f"Curated feed tuned to your selected interests: **{', '.join(st.session_state.user_interests)}**")
     
-    col_ctrl1, col_ctrl2 = st.columns([2, 1], gap="medium")
+    # Reference Seed Talk Picker
+    talk_titles = sorted(df_talks['title'].unique().tolist())
+    seed_row = df_talks[df_talks['talk_id'] == st.session_state.seed_talk_id]
+    seed_title = seed_row.iloc[0]['title'] if not seed_row.empty else talk_titles[0]
     
-    with col_ctrl1:
-        talk_titles = sorted(df_talks['title'].unique().tolist())
-        seed_row = df_talks[df_talks['talk_id'] == st.session_state.seed_talk_id]
-        seed_title = seed_row.iloc[0]['title'] if not seed_row.empty else talk_titles[0]
-        
-        selected_seed_title = st.selectbox(
-            "Select reference talk to build similarity recommendations from:",
-            options=talk_titles,
-            index=talk_titles.index(seed_title) if seed_title in talk_titles else 0
-        )
-        selected_seed_id = int(df_talks[df_talks['title'] == selected_seed_title].iloc[0]['talk_id'])
-        st.session_state.seed_talk_id = selected_seed_id
+    selected_seed_title = st.selectbox(
+        "🎯 Select a reference talk to discover recommendations from:",
+        options=talk_titles,
+        index=talk_titles.index(seed_title) if seed_title in talk_titles else 0
+    )
+    selected_seed_id = int(df_talks[df_talks['title'] == selected_seed_title].iloc[0]['talk_id'])
+    st.session_state.seed_talk_id = selected_seed_id
 
-    with col_ctrl2:
-        alpha = st.slider(
-            "Content Match (α) vs. User Taste Balance",
-            min_value=0.0,
-            max_value=1.0,
-            value=float(st.session_state.hybrid_alpha),
-            step=0.05
+    # YouTube-Style Filters & Sort Bar (Replacing the mathematical alpha slider)
+    st.markdown("""
+    <div class="yt-filter-box">
+        <div style="font-weight: 700; font-size: 0.95rem; color: #0f172a; margin-bottom: 8px;">
+            🔍 Filter & Sort Results (YouTube Style)
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    f1, f2, f3, f4 = st.columns(4)
+    with f1:
+        yt_sort = st.selectbox(
+            "Sort by",
+            options=["Recommended (Top Match)", "Most Viewed (Popularity)", "Highest Community Rating", "Newest"],
+            index=0
         )
-        st.session_state.hybrid_alpha = alpha
-        st.caption(f"**α = {alpha:.2f}**: {int(alpha*100)}% Topic Similarity + {int((1-alpha)*100)}% Community Rating.")
+    with f2:
+        yt_duration = st.selectbox(
+            "Duration",
+            options=["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"],
+            index=0
+        )
+    with f3:
+        yt_tone = st.selectbox(
+            "Tone / Vibe",
+            options=["All Tones", "Inspiring", "Informative", "Funny", "Fascinating", "Persuasive", "Courageous"],
+            index=0
+        )
+    with f4:
+        yt_topic = st.selectbox(
+            "Topic Category",
+            options=["All Topics"] + TOPIC_CATEGORIES[1:],
+            index=0
+        )
 
-    # Generate Recommendations using Hybrid Model
-    hybrid_model.alpha = alpha
-    recs_df = hybrid_model.recommend("U0001", selected_seed_id, top_n=9)
+    # Generate Recommendations using Hybrid Model under the hood with balanced optimal alpha (0.65)
+    hybrid_model.alpha = 0.65
+    recs_df = hybrid_model.recommend("U0001", selected_seed_id, top_n=30)
     
     if not recs_df.empty:
         merged_recs = pd.merge(
             recs_df,
-            df_talks[['talk_id', 'description', 'url', 'duration_minutes', 'views', 'tags_string']],
+            df_talks[['talk_id', 'description', 'url', 'duration_minutes', 'views', 'tags_string', 'dominant_sentiment', 'published_date']],
             on='talk_id',
             how='left'
         )
         
-        st.markdown(f"### Top Recommendations based on *\"{selected_seed_title}\"*")
+        # Apply YouTube-Style Filters:
+        # 1. Duration filter
+        if yt_duration == "Short (< 10 min)":
+            merged_recs = merged_recs[merged_recs['duration_minutes'] < 10]
+        elif yt_duration == "Medium (10–20 min)":
+            merged_recs = merged_recs[(merged_recs['duration_minutes'] >= 10) & (merged_recs['duration_minutes'] <= 20)]
+        elif yt_duration == "Long (> 20 min)":
+            merged_recs = merged_recs[merged_recs['duration_minutes'] > 20]
+
+        # 2. Topic Category filter
+        if yt_topic != "All Topics":
+            kw = 'global' if yt_topic == 'Global Issues' else yt_topic.lower()
+            merged_recs = merged_recs[merged_recs['tags_string'].str.contains(kw, case=False, na=False)]
+
+        # 3. Tone / Vibe filter
+        if yt_tone != "All Tones":
+            merged_recs = merged_recs[merged_recs['dominant_sentiment'].str.contains(yt_tone, case=False, na=False)]
+
+        # 4. YouTube-Style Sorting
+        if yt_sort == "Most Viewed (Popularity)":
+            merged_recs = merged_recs.sort_values(by='views', ascending=False)
+        elif yt_sort == "Highest Community Rating":
+            merged_recs = merged_recs.sort_values(by='cf_predicted_rating', ascending=False)
+        elif yt_sort == "Newest":
+            merged_recs = merged_recs.sort_values(by='published_date', ascending=False)
+        else:  # Recommended (Top Match)
+            merged_recs = merged_recs.sort_values(by='hybrid_score', ascending=False)
+
+        top_display = merged_recs.head(9)
         
-        grid_rows = [merged_recs.iloc[i:i+3] for i in range(0, len(merged_recs), 3)]
-        for row_items in grid_rows:
-            card_cols = st.columns(3)
-            for col_idx, (_, talk) in enumerate(row_items.iterrows()):
-                with card_cols[col_idx]:
-                    tid = int(talk['talk_id'])
-                    category = get_primary_category(talk['tags_string'])
-                    thumb_url = get_card_thumbnail(category, tid)
-                    duration_str = f"{int(talk['duration_minutes'])} min"
-                    h_score = talk.get('hybrid_score', 0.85)
-                    sim_score = talk.get('similarity_score', 0.8)
-                    cf_score = talk.get('cf_predicted_rating', 4.5)
-                    
-                    st.markdown(f"""
-                    <div class="talk-card-wrapper">
-                        <div class="thumbnail-box">
-                            <img class="thumbnail-img" src="{thumb_url}" alt="talk thumbnail" />
-                            <div class="tag-badge" style="background: #e62b1e;">{int(h_score*100)}% Match</div>
-                            <div class="duration-badge">⏱ {duration_str}</div>
-                        </div>
-                        <div class="card-body">
-                            <div class="speaker-label">{talk['main_speaker']}</div>
-                            <div class="talk-headline">{talk['title']}</div>
-                            <div class="description-snip">{talk['description']}</div>
-                            <div style="margin-bottom: 8px; font-size: 0.8rem; color: #059669; font-weight: 600;">
-                                Sim: {sim_score:.2f} &bull; Pred Rating: {cf_score:.1f}★
+        st.markdown(f"### Showing **{len(top_display)}** Recommended Talks for *\"{selected_seed_title}\"*")
+        
+        if top_display.empty:
+            st.warning("No recommendations matched all active filters. Try selecting 'Any Duration' or 'All Tones'.")
+        else:
+            grid_rows = [top_display.iloc[i:i+3] for i in range(0, len(top_display), 3)]
+            for row_items in grid_rows:
+                card_cols = st.columns(3)
+                for col_idx, (_, talk) in enumerate(row_items.iterrows()):
+                    with card_cols[col_idx]:
+                        tid = int(talk['talk_id'])
+                        category = get_primary_category(talk['tags_string'])
+                        thumb_url = get_card_thumbnail(category, tid)
+                        duration_str = f"{int(talk['duration_minutes'])} min"
+                        h_score = talk.get('hybrid_score', 0.85)
+                        sim_score = talk.get('similarity_score', 0.8)
+                        cf_score = talk.get('cf_predicted_rating', 4.5)
+                        sentiment = talk.get('dominant_sentiment', 'Inspiring')
+                        
+                        st.markdown(f"""
+                        <div class="talk-card-wrapper">
+                            <div class="thumbnail-box">
+                                <img class="thumbnail-img" src="{thumb_url}" alt="talk thumbnail" />
+                                <div class="tag-badge" style="background: #e62b1e;">{int(h_score*100)}% Match</div>
+                                <div class="duration-badge">⏱ {duration_str}</div>
                             </div>
-                            <div class="card-footer-stats">
-                                <span>👁 {int(talk['views']):,} views</span>
-                                <a class="watch-link" href="{talk.get('url', 'https://www.ted.com')}" target="_blank">Watch Talk ↗</a>
+                            <div class="card-body">
+                                <div class="speaker-label">{talk['main_speaker']} &bull; <span style="color:#e62b1e;">{sentiment}</span></div>
+                                <div class="talk-headline">{talk['title']}</div>
+                                <div class="description-snip">{talk['description']}</div>
+                                <div style="margin-bottom: 8px; font-size: 0.8rem; color: #059669; font-weight: 600;">
+                                    Similarity: {sim_score:.2f} &bull; Community Rating: {cf_score:.1f}★
+                                </div>
+                                <div class="card-footer-stats">
+                                    <span>👁 {int(talk['views']):,} views</span>
+                                    <a class="watch-link" href="{talk.get('url', 'https://www.ted.com')}" target="_blank">Watch Talk ↗</a>
+                                </div>
                             </div>
                         </div>
-                    </div>
-                    """, unsafe_allow_html=True)
+                        """, unsafe_allow_html=True)
     else:
-        st.info("Generating recommendations...")
+        st.info("Generating personalized recommendations...")
 
 # -----------------------------------------------------------------------------
-# PAGE 5: ANALYTICS & EVALUATION (Milestone 3 & 4 Reports)
+# PAGE 5: ABOUT PROJECT (Complete Project Information & Documentation)
 # -----------------------------------------------------------------------------
-elif st.session_state.current_page == 'analytics':
-    st.markdown("## 📊 Model Analytics & Offline Evaluation")
-    st.markdown("Systematic evaluation comparing Content-Based, Collaborative Filtering, and Hybrid Recommendation Models.")
+elif st.session_state.current_page == 'about':
+    st.markdown("# 💡 Personalized TED Talks Recommendation System")
+    st.markdown("### End-to-End Machine Learning System, Full-Stack Architecture, and Comprehensive Project Presentation")
+    st.markdown("**Author:** Ayush Gupta &nbsp;|&nbsp; **Program:** Springboard Internship Program &nbsp;|&nbsp; **Branch:** `student/Ayush29-svg`")
     st.markdown("---")
     
-    m_col1, m_col2, m_col3, m_col4 = st.columns(4)
-    m_col1.metric("Collaborative Test RMSE", "0.7201", "-0.18 vs baseline")
-    m_col2.metric("Matrix Sparsity", "98.68%")
-    m_col3.metric("Latent Dimensions (SVD)", "25")
-    m_col4.metric("Catalog Size", f"{len(df_talks):,} talks")
+    # Executive Summary
+    st.markdown("## 1. Executive Summary & Problem Formulation")
+    st.markdown("""
+    The **Personalized TED Talks Recommendation System** addresses the challenge of discovering relevant, high-impact ideas across an expansive digital catalog of over 2,600 TED Talks. In large-scale video catalogs, users face cognitive overload and filter bubbles: pure keyword searches miss latent semantics, while pure collaborative filtering suffers from extreme cold-start sparsity for new items and users.
+
+    This project delivers an industry-grade, multi-stage recommender combining:
+    1. **Multi-Field TF-IDF Feature Engineering** over combined title, speaker occupation, topic tags, and transcript text (5,000-dimensional Content Soup).
+    2. **Latent Matrix Factorization via TruncatedSVD** (25 latent dimensions) over a benchmark cohort of 500 viewer personas with 17,311 interactions (98.68% matrix sparsity).
+    3. **Dynamic Hybrid Fusion Engine** balancing semantic similarity with community affinity scores:
+       $$\\text{Score}_{\\text{hybrid}} = \\alpha \\cdot \\text{Sim}_{\\text{content}} + (1 - \\alpha) \\cdot \\text{Rating}_{\\text{norm}}$$
+    4. **Offline Evaluation Framework** rigorously tracking Precision@K, Recall@K, MAP@K, and NDCG@K across $K \\in \\{5, 10, 15, 20\\}$, achieving a Test RMSE of **0.7201** and MAE of **0.5796**.
+    5. **Full-Stack Production Deployment** pairing a high-performance **FastAPI REST Backend** (`src/api.py`) with this modern **TalkWise Streamlit Client** (`src/app.py`).
+    """)
     
-    st.markdown("#### Offline Evaluation Comparison Table")
+    # System Architecture Diagram
+    st.markdown("## 2. System Architecture & Workflow")
+    st.code("""
+  [ Raw Metadata & Transcripts ] 
+                │
+                ▼
+     [ Data Preprocessing Pipeline ]
+     ├── Imputation (Title + Description fallback for 86 talks)
+     ├── Normalization (Stripping spoken cues / stopwords)
+     └── Content Soup Construction (Title + Speaker + Occupation + Tags + Description)
+                │
+                ▼
+      [ Feature Engineering & Vectorization ]
+     ├── Content Soup TF-IDF (5,000 features, sublinear TF)
+     ├── Transcript TF-IDF (8,000 vocabulary)
+     └── Sparse CSR Interaction Matrix (500 users × 2,628 talks)
+                │
+                ▼
+     [ Recommendation Engine ]
+     ├── Content-Based Filtering (Cosine Similarity)
+     ├── Collaborative Filtering (TruncatedSVD 25 Components)
+     └── Hybrid Fusion (Dynamic Blended Scoring & Cold-Start Resolution)
+                │
+                ▼
+     [ Offline Evaluation Suite ]
+     ├── Ranking: Precision@K, Recall@K, MAP@K, NDCG@K
+     └── Rating: RMSE (0.7201) & MAE (0.5796)
+                │
+                ▼
+  [ Full-Stack Interactive Deployment ]
+  ├── FastAPI REST API (src/api.py on port 8000 with Swagger docs)
+  └── TalkWise Streamlit Frontend (src/app.py on port 8501)
+    """, language="text")
+
+    st.markdown("---")
+    
+    # Detailed Modules Breakdown
+    st.markdown("## 3. Module-by-Module Technical Breakdown")
+    
+    with st.expander("📁 Module 1: Data Collection & Catalog Profiling", expanded=True):
+        st.markdown("""
+        * **Metadata Archive (`ted_main.csv`)**: 2,628 talks spanning 17 metadata fields, including view counts, durations, publication dates, speaker professions, and community rating distributions across 14 emotional dimensions.
+        * **Verbatim Transcripts (`transcripts.csv`)**: 2,542 spoken transcripts mapped by talk URL.
+        * **Catalog Diversity**: 2,228 unique speakers, 1,513 professional occupations, and 423 unique topic tags.
+        """)
+
+    with st.expander("🧹 Module 2: Data Preprocessing & Cleaning", expanded=True):
+        st.markdown("""
+        * **Missing Value Imputation**: 86 talks missing verbatim transcripts were imputed using title and description concatenation (`title + ". " + description`), ensuring 100% catalog coverage without cold-start exclusion. 6 missing occupations filled with `"Unknown"`. Post-cleaning dataset has 0 missing entries across all 43 columns.
+        * **Spoken Cue Normalization**: Stripped spoken cues (`(Laughter)`, `(Applause)`, `[Music]`), removed punctuation, and filtered English stopwords.
+        * **Content Soup Construction**: Engineered single unified text field combining `cleaned_title`, `clean_speaker`, `speaker_occupation`, `tags_string`, and `cleaned_description`.
+        * **Interaction Matrix**: Built a synthetic benchmark log of 17,311 interactions across 500 viewer personas representing diverse topic affinities (technology, science, culture, global issues, business, psychology) with 98.68% matrix sparsity.
+        """)
+
+    with st.expander("🔬 Module 3: Feature Engineering & Vectorization", expanded=True):
+        st.markdown("""
+        * **Content Soup TF-IDF**: Unigram + bigram vectorizer (`max_features=5,000`, `sublinear_tf=True`) capturing combined semantic metadata.
+        * **Transcript TF-IDF**: Deep vocabulary vectorizer (`max_features=8,000`) for text similarity and topic matching.
+        * **Sparse Matrix Representation**: Encoded user-item interactions into a compressed sparse row (`scipy.sparse.csr_matrix`).
+        * **Cosine Similarity Matrix**: Precomputed content-soup pairwise similarity matrix for real-time retrieval.
+        """)
+
+    with st.expander("⚙️ Module 4: Recommendation Engine Development", expanded=True):
+        st.markdown("""
+        * **Content-Based Model**: Retrieves top-$N$ similar talks given a seed talk ID or title, ranking by cosine distance.
+        * **Collaborative Filtering Model**: TruncatedSVD matrix factorization with 25 latent components. Demeans interactions prior to decomposition to handle unobserved ratings.
+        * **Hybrid Model**: Weighted combination formula:
+          $$\\text{Score}_{\\text{hybrid}} = \\alpha \\cdot \\text{Sim}_{\\text{content}} + (1 - \\alpha) \\cdot \\text{Rating}_{\\text{norm}}$$
+          Balances topic similarity with predicted user tastes while filtering previously watched talks.
+        """)
+
+    with st.expander("📈 Module 5: Evaluation Metrics & Offline Benchmarks", expanded=True):
+        st.markdown("""
+        * **Ranking Metrics Evaluated**: Precision@K, Recall@K, MAP@K, and NDCG@K evaluated on 454 test users across $K \\in \\{5, 10, 15, 20\\}$.
+        * **Rating Accuracy**: Collaborative Filtering achieved a Test RMSE of **0.7201** and MAE of **0.5796**.
+        * **Production Model Selection**: The **Hybrid Engine** was selected because it resolves the cold-start bottleneck inherent in pure collaborative filtering while mitigating the filter bubbles of pure content-based recommenders.
+        """)
+
+    with st.expander("🌐 Module 6: Full-Stack Integration & Deployment", expanded=True):
+        st.markdown("""
+        * **FastAPI Backend REST API (`src/api.py`)**: Built with FastAPI and Uvicorn. Exposes REST endpoints (`/health`, `/api/talks`, `/api/talks/{talk_id}`, `/api/users`, `/api/tags`, `/api/recommendations/content`, `/api/recommendations/collaborative`, `/api/recommendations/hybrid`, `/api/metrics`). Includes full CORS support and automated OpenAPI/Swagger documentation (`/docs`).
+        * **TalkWise Frontend Web Client (`src/app.py`)**: Multi-tab Streamlit dashboard with split-screen TED sign-in, interest onboarding, horizontal category filter pills, YouTube-style sorting and duration filters, and responsive 3-column video cards.
+        * **Unified System Launcher (`src/run_system.py`)**: Orchestrates both the backend Uvicorn server and the Streamlit frontend client with health verification and graceful shutdown.
+        """)
+
+    st.markdown("---")
+
+    # Evaluation Metrics Table & Visuals
+    st.markdown("## 4. Model Evaluation & Benchmark Results")
+    
+    col_m1, col_m2, col_m3, col_m4 = st.columns(4)
+    col_m1.metric("Collaborative Test RMSE", "0.7201", "-0.18 vs baseline")
+    col_m2.metric("Matrix Sparsity", "98.68%")
+    col_m3.metric("Latent Dimensions (SVD)", "25")
+    col_m4.metric("Catalog Size", f"{len(df_talks):,} talks")
+    
+    st.markdown("#### Comparative Ranking Quality Across Recommendation Strategies")
     csv_eval = os.path.join(BASE_DIR, 'evaluation_reports', 'model_comparison_metrics.csv')
     if os.path.exists(csv_eval):
         st.dataframe(pd.read_csv(csv_eval), use_container_width=True)
-        
-    st.markdown("#### Ranking Accuracy & Trade-off Charts")
+
+    st.markdown("#### Offline Evaluation Figures")
     plot_c1, plot_c2 = st.columns(2)
     p1 = os.path.join(BASE_DIR, 'evaluation_reports', 'precision_recall_comparison.png')
     p2 = os.path.join(BASE_DIR, 'evaluation_reports', 'ndcg_map_comparison.png')
     if os.path.exists(p1):
-        plot_c1.image(p1, caption="Precision@K & Recall@K Curves")
+        plot_c1.image(p1, caption="Precision@K & Recall@K Comparison Curves")
     if os.path.exists(p2):
-        plot_c2.image(p2, caption="NDCG@10 & MAP@10 Ranking Metrics")
+        plot_c2.image(p2, caption="NDCG@10 & MAP@10 Ranking Accuracy")
         
     p3 = os.path.join(BASE_DIR, 'evaluation_reports', 'recommendation_tradeoffs_analysis.png')
     if os.path.exists(p3):
-        st.image(p3, caption="Trade-off Radar Analysis")
+        st.image(p3, caption="Trade-off Radar: Cold Start, Personalization, Serendipity, and Explainability")
 
-# -----------------------------------------------------------------------------
-# PAGE 6: ABOUT
-# -----------------------------------------------------------------------------
-elif st.session_state.current_page == 'about':
-    st.markdown("## ℹ️ About TalkWise")
+    st.markdown("---")
+    
+    # EDA Visualizations
+    st.markdown("## 5. Exploratory Data Analysis (EDA) Highlights")
+    eda_c1, eda_c2 = st.columns(2)
+    eda1 = os.path.join(BASE_DIR, 'eda_visualizations', 'talk_duration_distribution.png')
+    eda2 = os.path.join(BASE_DIR, 'eda_visualizations', 'top_25_tags_distribution.png')
+    if os.path.exists(eda1):
+        eda_c1.image(eda1, caption="Talk Duration Distribution (Clustered at 14–18 mins)")
+    if os.path.exists(eda2):
+        eda_c2.image(eda2, caption="Top 25 Topic Tags Frequency Distribution")
+
+    eda3 = os.path.join(BASE_DIR, 'eda_visualizations', 'views_and_comments_distribution.png')
+    if os.path.exists(eda3):
+        st.image(eda3, caption="Audience Engagement: Log-Normal Views and Comments Dynamics")
+
+    st.markdown("---")
+    
+    # Deployment Instructions
+    st.markdown("## 6. Local Setup & Execution Guide")
+    st.code("""
+# 1. Clone the repository and checkout student branch
+git clone https://github.com/springboardmentor620-ai/personalized-ted-talks-recommender.git
+cd personalized-ted-talks-recommender
+git checkout student/Ayush29-svg
+
+# 2. Set up virtual environment and install dependencies
+python -m venv .venv
+.venv\\Scripts\\activate
+pip install -r requirements.txt
+
+# 3. Run the complete pipeline (data collection, preprocessing, EDA, modeling, evaluation)
+python src/run_pipeline.py
+
+# 4. Launch the application (Unified API + TalkWise Frontend)
+python src/run_system.py
+
+# Or launch Streamlit directly:
+python -m streamlit run src/app.py
+    """, language="bash")
+
+    st.markdown("---")
     st.markdown("""
-    **TalkWise** is an intelligent recommendation platform for exploring and discovering inspiring ideas across 2,628 TED Talks.
-    
-    ### Architecture:
-    1. **Frontend**: Streamlit web client modeled after modern video discovery portals with category filtering, search, and responsive cards.
-    2. **Backend**: FastAPI REST API service (`src/api.py`) serving endpoints for content similarity, collaborative filtering, and hybrid fusion.
-    3. **Machine Learning Pipeline**:
-       - 5,000-dimensional TF-IDF Content Soup vectorization.
-       - TruncatedSVD Matrix Factorization (25 latent components) over 500-user interaction matrix.
-       - Dynamic Hybrid blending formula: $Score = \\alpha \\cdot Sim_{content} + (1 - \\alpha) \\cdot Rating_{CF}$.
-    
+    **Project Repository:** [GitHub Repository (student/Ayush29-svg)](https://github.com/springboardmentor620-ai/personalized-ted-talks-recommender)  
     **Author:** Ayush Gupta  
-    **Program:** Springboard Internship Program  
-    **Branch:** `student/Ayush29-svg`
+    **Program:** Springboard Internship Program
     """)
