@@ -66,10 +66,11 @@ This project implements an end-to-end recommendation engine combining:
   - **Generated Evaluation Artifacts**: Saved comparison metrics and plots in [`evaluation_reports/`](evaluation_reports/) and interactive analysis in [`notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb`](notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb).
 
 ### Milestone 4: Streamlit Web App Deployment & Documentation (Week 7–8)
-- **Module 6: Streamlit Web Application**:
-  - Implemented in [`src/app.py`](src/app.py) with interactive tabs for exploring recommendations, viewing model performance metrics, and inspecting system architecture.
-  - Features real-time parameter tuning ($\alpha$ slider), talk searching, user profile switching, and topic tag filtering.
-  - Displays recommendation cards with speaker details, talk summaries, topic tags, similarity metrics, and direct links to TED.com.
+- **Module 6: TalkWise Web Application & Authentication Flow**:
+  - Implemented in [`src/app.py`](src/app.py) featuring the modern **TalkWise** design system with a dedicated split-screen **TED Sign In / Authentication page** and **Interest Categories Onboarding**.
+  - Includes horizontal clickable **Interest Category Pills** (`All Topics`, `Technology`, `Science`, `Design`, `Business`, `Culture`, `Global Issues`, `Health`, `Innovation`, `Education`, `Psychology`, `Art`, `Environment`, `Creativity`).
+  - Features real-time keyword search, multiple sorting modes (`Most Viewed`, `Most Relevant`, `Duration`, `Newest`), and responsive 3-column video cards with duration badges, category chips, and interactive favorites.
+  - Full-stack integration with FastAPI REST backend (`src/api.py`) and unified launcher (`src/run_system.py`).
 - **Module 7: Presentation & Comprehensive Documentation**:
   - Prepared full technical documentation in [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md) covering all algorithms, design decisions, data pipeline stages, and deployment instructions.
 

@@ -98,7 +98,7 @@ This project delivers a multi-stage machine learning system that:
 
 ### Module 6: Full-Stack Integration (FastAPI Backend & Streamlit Frontend)
 * **Backend REST API (`src/api.py`)**: Built with FastAPI and Uvicorn. Exposes REST endpoints (`/health`, `/api/talks`, `/api/talks/{talk_id}`, `/api/users`, `/api/tags`, `/api/recommendations/content`, `/api/recommendations/collaborative`, `/api/recommendations/hybrid`, `/api/metrics`). Includes full CORS support and automated OpenAPI/Swagger documentation (`/docs`).
-* **Frontend Web Client (`src/app.py`)**: Multi-tab Streamlit dashboard communicating asynchronously with the FastAPI backend over HTTP. Includes live API connection status, interactive similarity tuning ($\alpha$), persona selection, topic filters, and rich metadata cards. Supports automatic fallback to direct in-process engine if the API service is stopped.
+* **Frontend Web Client (`src/app.py`)**: Built with the modern **TalkWise** visual design system, featuring a split-screen **TED Authentication / Sign In** page, an interactive **Interest Categories Onboarding** flow, horizontal category filter pills, real-time keyword search, sorting controls, and 3-column video cards with duration badges and favorites. Includes live API connection status, interactive similarity tuning ($\alpha$), and automatic fallback to direct in-process engine if the API service is stopped.
 * **Unified System Launcher (`src/run_system.py`)**: Orchestrates both the backend Uvicorn server and the Streamlit frontend client with health verification and graceful shutdown.
 
 ---
