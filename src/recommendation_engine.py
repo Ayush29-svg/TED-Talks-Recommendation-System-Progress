@@ -52,7 +52,11 @@ class ContentBasedRecommender:
         return results
 
     def recommend_by_title(self, title, top_n=10):
+        if not isinstance(title, str):
+            return pd.DataFrame()
         clean = title.strip().lower()
+        if not clean:
+            return pd.DataFrame()
         if clean not in self.title_to_talk_id:
             matches = [t for t in self.title_to_talk_id if clean in t]
             if not matches:

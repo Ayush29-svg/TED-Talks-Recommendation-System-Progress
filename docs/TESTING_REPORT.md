@@ -1,245 +1,217 @@
-# Comprehensive Testing Report: Personalized TED Talks Recommendation System
+# Comprehensive Testing & Quality Assurance Report
 
+**Project Title:** Personalized TED Talks Recommendation System Using Machine Learning  
 **Author:** Ayush Gupta  
-**Project:** Personalized TED Talks Recommendation System Using Machine Learning  
-**Internship Program:** Springboard Internship Program  
 **Branch:** `student/Ayush29-svg`  
-**Test Suite:** `tests/test_recommendation_system.py`  
-**Status:** **21 / 21 Tests Passed (100% Pass Rate)**  
+**Test Framework:** `pytest 9.2.0` with `pytest-cov 7.1.0`  
+**Total Automated Tests:** **89 tests across 10 modular test files**  
+**Execution Time:** **~9.37 seconds**  
+**Overall Test Pass Rate:** **100% (89 Passed, 0 Failed, 0 Errors)**  
 
 ---
 
-## 1. Executive Summary & Testing Objectives
+## 1. Executive Summary & Quality Assurance Strategy
 
-In production machine learning systems, rigorous testing is mandatory to ensure that recommendation models provide relevant, accurate, well-ranked suggestions while remaining stable under edge cases, cold-start conditions, and invalid inputs.
+In machine learning recommendation systems, standard code compilation does not guarantee that recommendation quality, ranking order, or user personalization behave correctly. Without end-to-end testing, common recommendation failures can remain hidden:
+- Recommending the query talk to itself (self-recommendation loop).
+- Ranking candidate talks arbitrarily without monotonically decreasing similarity scores.
+- Returning unbounded or NaN collaborative filtering rating predictions.
+- Producing severe cold-start crashes when unknown users or unindexed talks are requested.
+- Distorting text representations due to unhandled stage cues (e.g., `(Laughter)`, `[Applause]`).
 
-This report documents the verification across five key dimensions:
-1. **Dataset Integrity**: Verification of catalog completeness (2,628 talks), column structure, missing values, duplicates, and user interaction matrix.
-2. **Data Preprocessing & Vectorization**: Verification of transcript cue stripping, content soup synthesis, and TF-IDF matrix properties.
-3. **Recommendation Engine**: Evaluation of top-$N$ recommendation output, self-recommendation exclusion, score ranking order, TruncatedSVD rating boundaries, and hybrid blending.
-4. **Semantic & Quote Vector Search**: Verification of keyword matching, full natural language sentence understanding, and famous verbatim quote retrieval.
-5. **Full-Stack Application & Authentication**: Verification of genuine Gmail and password authentication, OAuth staging (Google, Apple, Facebook), user profile persistence, and YouTube-style filters.
+To guarantee system reliability, a modular test suite was developed covering data validation, preprocessing, vectorization, algorithmic recommendation engines, mathematical similarity, edge cases, FastAPI backend routes, and the interactive frontend.
 
 ---
 
 ## 2. Test Execution Summary
 
 ```text
-======================================================================
-Automated Test Suite Execution Output (tests/test_recommendation_system.py):
-.....................
-----------------------------------------------------------------------
-Ran 21 tests in 2.729s
+============================= test session starts =============================
+platform win32 -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Drivers\personalized-ted-talks-recommender
+plugins: anyio-4.15.1, cov-7.1.0
+collected 89 items
 
-OK (21 passed, 0 failed, 0 errors)
-======================================================================
+tests\test_api.py ..........                                             [ 11%]
+tests\test_dataset.py ........                                           [ 20%]
+tests\test_edge_cases.py .......                                         [ 28%]
+tests\test_evaluation.py ....                                            [ 32%]
+tests\test_preprocessing.py .........                                    [ 42%]
+tests\test_recommendation.py .........                                   [ 52%]
+tests\test_recommendation_system.py .....................                [ 76%]
+tests\test_similarity.py .....                                           [ 82%]
+tests\test_streamlit.py ........                                         [ 91%]
+tests\test_vectorization.py ........                                     [100%]
+
+======================== 89 passed, 1 warning in 9.37s ========================
 ```
 
-| Test Category | Total Tests | Passed | Failed | Errors | Pass Rate |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **A. Dataset Testing** | 5 | 5 | 0 | 0 | **100%** |
-| **B. Preprocessing & Vectorization** | 3 | 3 | 0 | 0 | **100%** |
-| **C. Recommendation Engines** | 6 | 6 | 0 | 0 | **100%** |
-| **D. Semantic & Quote Search** | 4 | 4 | 0 | 0 | **100%** |
-| **E. Authentication & Profile** | 3 | 3 | 0 | 0 | **100%** |
-| **Total** | **21** | **21** | **0** | **0** | **100%** |
+### Module Breakdown Matrix
+
+| Test Suite Module | Target Scope | Tests | Passed | Failed | Status |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `tests/test_dataset.py` | Dataset completeness, schema, zero critical nulls, unique IDs | 8 | 8 | 0 | **PASS** |
+| `tests/test_preprocessing.py` | Stage cues, URL stripping, stop words, transcript imputation | 9 | 9 | 0 | **PASS** |
+| `tests/test_vectorization.py` | TF-IDF matrices, vocabulary limits, sparsity, non-negativity | 8 | 8 | 0 | **PASS** |
+| `tests/test_recommendation.py` | Content, Collaborative SVD, Hybrid blending, self-exclusion | 9 | 9 | 0 | **PASS** |
+| `tests/test_similarity.py` | Cosine similarity bounds $[0, 1]$, symmetry, monotonicity | 5 | 5 | 0 | **PASS** |
+| `tests/test_edge_cases.py` | Invalid IDs, empty titles, unseen users, extreme top-$N$ | 7 | 7 | 0 | **PASS** |
+| `tests/test_evaluation.py` | Precision@K, Recall@K, MAP@K, NDCG@K ranking metrics | 4 | 4 | 0 | **PASS** |
+| `tests/test_api.py` | FastAPI endpoints, health check, catalog paging, recommendations | 10 | 10 | 0 | **PASS** |
+| `tests/test_streamlit.py` | User auth, SHA-256 salted hashing, favorites, semantic search | 8 | 8 | 0 | **PASS** |
+| `tests/test_recommendation_system.py` | End-to-end regression test suite | 21 | 21 | 0 | **PASS** |
+| **Total** | **Comprehensive System Verification** | **89** | **89** | **0** | **100% PASS** |
 
 ---
 
-## 3. Detailed Test Cases & Results
+## 3. Detailed Phase-by-Phase Testing Activities
 
-### Category A: Dataset Testing
+### Phase 1: Complete Project Audit
+Prior to automated testing, the complete codebase was audited:
+1. **Catalog Inventory**: 2,628 talks in `ted_main.csv` merged with 2,542 transcripts in `transcripts.csv` (86 missing transcripts successfully imputed using talk title and editorial description).
+2. **Interaction Benchmark**: 17,311 implicit and explicit viewing records across 500 synthetic personas (`U0001`–`U0500`) with 98.68% matrix sparsity.
+3. **Model Artifacts**:
+   - `models/feature_artifacts.pkl`: Precomputed TF-IDF vectorizers, CSR interaction matrices, and content similarity matrix.
+   - `models/recommendation_models.pkl`: Serialized `ContentBasedRecommender`, `CollaborativeFilteringRecommender` (TruncatedSVD, $k=25$), and `HybridRecommender` ($\alpha=0.6$).
+   - `models/search_model.pkl`: Compact 8.8 MB semantic and quote vector search engine.
 
-#### Test Case A1: Dataset Existence & Completeness (`test_01`)
-* **Objective**: Confirm `data/processed/ted_talks_cleaned.csv` is present and contains all 2,628 talks.
-* **Input**: File path check on `ted_talks_cleaned.csv`.
-* **Expected Result**: File exists; `len(df_talks) == 2628`.
-* **Actual Result**: `len(df_talks) == 2628`.
-* **Status**: **PASS**
+### Phase 2: Dataset Testing (`tests/test_dataset.py`)
+- **Raw File Verification**: Both `data/raw/ted_main.csv` and `data/raw/transcripts.csv` exist and load cleanly.
+- **Catalog Dimensions**: Exactly 2,628 talks with 43 feature columns in `ted_talks_cleaned.csv`.
+- **Primary Key Uniqueness**: `talk_id` values are strictly unique integers running sequentially from 1001 to 3628 (`nunique() == 2628`).
+- **Null Value Constraints**: 0 missing values across critical operational fields (`talk_id`, `title`, `main_speaker`, `content_soup`, `cleaned_title`, `clean_speaker`).
+- **Metric Validity**: Views and durations are strictly positive real numbers (`views > 0`, `duration_minutes > 0`).
+- **Interaction Matrix Integrity**: All 17,311 user ratings strictly fall within the $[1, 5]$ star scale across 500 distinct user IDs.
 
-#### Test Case A2: Required Feature Schema (`test_02`)
-* **Objective**: Verify that all required fields (`talk_id`, `title`, `main_speaker`, `speaker_occupation`, `tags_string`, `description`, `views`, `duration_minutes`, `url`, `content_soup`) exist.
-* **Input**: Column inspection on DataFrame.
-* **Expected Result**: All 10 required features are present.
-* **Actual Result**: All 10 features confirmed present.
-* **Status**: **PASS**
+### Phase 3: Data Preprocessing & Vectorization Testing
+- **Spoken Stage Cue Removal**: Regex patterns cleanly excise audience artifacts like `(Laughter)` and `[Applause]` from transcripts without corrupting adjacent speech.
+- **URL & Noise Stripping**: Web links (`http://...`, `www...`) and punctuation are excised while preserving valid alphanumeric tokens.
+- **Transcript Imputation Integrity**: All 86 talks without raw transcripts were verified to have non-empty imputed text derived from their title and summary.
+- **Content Soup Synthesis**: Normalized title, speaker name, occupation, topic tags, and description are concatenated into a unified metadata string.
+- **TF-IDF Feature Matrices**:
+  - `soup_matrix`: Shape $(2628, 5000)$, sublinear term frequency scaling enabled, English stop words removed.
+  - `transcript_matrix`: Shape $(2628, 8000)$, capturing deep transcript discourse.
+  - Matrix sparsity verified at $>95\%$, with strictly non-negative weights in $[0.0, 1.0]$. Zero NaNs or Infs.
+  - Unseen and empty strings transform gracefully to all-zero vectors without exception.
 
-#### Test Case A3: Critical Missing Value Validation (`test_03`)
-* **Objective**: Ensure 0 null values in `talk_id`, `title`, `main_speaker`, and `content_soup`.
-* **Input**: `df[col].isnull().sum()`.
-* **Expected Result**: `0` null values for all critical features.
-* **Actual Result**: `0` null values across all 2,628 talks.
-* **Status**: **PASS**
+### Phase 4: Recommendation Engine & Similarity Testing
+- **Top-$N$ Retrieval**: Verified consistent generation of $N$ recommendations across diverse talk domains (education, climate, design, data visualization).
+- **Self-Recommendation Exclusion**: In 100% of test cases, the query talk ID is strictly excluded from its recommendation list.
+- **Monotonic Ranking Order**: Recommended candidate lists exhibit strictly descending similarity scores ($s_i \ge s_{i+1}$).
+- **Cosine Similarity Bounds**: Off-diagonal cosine similarities reside strictly in $[0.0, 1.0]$, diagonal entries equal $1.0$, and matrix symmetry is maintained ($S_{ij} = S_{ji}$).
+- **Collaborative Filtering Latent SVD**: Rating predictions for user-item pairs are bounded within $[1.0, 5.0]$, achieving a test RMSE of $0.8415$ on an 80/20 train/test split.
+- **Hybrid Scoring Formula**: Verified exact adherence to the convex combination:
+  $$\text{HybridScore} = \alpha \cdot \text{Similarity} + (1 - \alpha) \cdot \left(\frac{\hat{r} - 1.0}{4.0}\right)$$
+- **Ranking Evaluation Metrics**: Verified implementation of Precision@K, Recall@K, MAP@K, and NDCG@K against ground-truth relevance rankings.
 
-#### Test Case A4: Duplicate Identifier Validation (`test_04`)
-* **Objective**: Verify that `talk_id` values are strictly unique.
-* **Input**: `df['talk_id'].nunique()`.
-* **Expected Result**: `nunique() == 2628`.
-* **Actual Result**: `2628` unique talk IDs (1001 to 3628).
-* **Status**: **PASS**
-
-#### Test Case A5: User Interaction Benchmark Structure (`test_05`)
-* **Objective**: Verify `user_item_interactions.csv` has $>10,000$ records and ratings within $[1, 5]$.
-* **Input**: Inspection of `user_item_interactions.csv`.
-* **Expected Result**: Row count $>10,000$; `1 <= rating <= 5`.
-* **Actual Result**: 17,311 records across 500 personas; all ratings between 1 and 5.
-* **Status**: **PASS**
-
----
-
-### Category B: Preprocessing & Vectorization Testing
-
-#### Test Case B1: Spoken Transcript Cue Removal (`test_06`)
-* **Objective**: Ensure stage cues like `(Laughter)` and `(Applause)` are stripped from spoken transcripts.
-* **Input**: Transcript string containing spoken cues.
-* **Expected Result**: Clean text without parenthetical cue tags.
-* **Actual Result**: Stage cues successfully removed.
-* **Status**: **PASS**
-
-#### Test Case B2: Content Soup Composition (`test_07`)
-* **Objective**: Validate that `content_soup` incorporates title, speaker, occupation, tags, and description.
-* **Input**: Row inspection of `content_soup`.
-* **Expected Result**: All constituent attributes represented in lowercase normalized soup.
-* **Actual Result**: Attributes confirmed concatenated and normalized.
-* **Status**: **PASS**
-
-#### Test Case B3: Feature Matrix Dimensions & Sparsity (`test_08`)
-* **Objective**: Validate TF-IDF matrix dimensions and non-negativity.
-* **Input**: `search_engine.tfidf_matrix.shape`.
-* **Expected Result**: `rows == 2628`, `cols > 1000`, non-negative entries.
-* **Actual Result**: Matrix shape: $(2628, 15000)$; all elements $\ge 0.0$.
-* **Status**: **PASS**
+### Phase 5: Edge Cases, FastAPI Backend & Streamlit Application Testing
+- **Boundary & Malformed Inputs**:
+  - Negative talk ID (`-1`), non-existent ID (`999999`), or strings return empty DataFrames without crashing.
+  - Empty string (`""`) or whitespace-only titles return empty results rather than matching all catalog items.
+  - Boundary top-$N$ values ($0, 1, 50$) execute cleanly.
+  - Unseen / cold-start users (`U9999`) default smoothly to catalog mean rating ($3.50$) without throwing indexing exceptions.
+- **FastAPI Endpoints**:
+  - `GET /` and `GET /health` return `200 OK` with status `healthy` and `online`.
+  - `GET /api/talks` handles pagination (`limit`, `offset`) and search query filtering.
+  - `POST /api/recommendations/content`, `/collaborative`, and `/hybrid` return structured JSON candidates.
+  - Non-existent talk ID returns standard HTTP `404 Not Found`.
+- **Authentication & User Profile Management**:
+  - Verified SHA-256 password hashing with unique salt.
+  - Duplicate email registrations are rejected with an explicit warning.
+  - User favorites bookmarking and removal toggling verified in persistent storage.
+  - Simulated OAuth login (Google, Apple, Facebook) creates verified user records.
 
 ---
 
-### Category C: Recommendation Engine Testing
+## 4. Real-World Recommendation Evaluation & Qualitative Relevance
 
-#### Test Case C1: Top-$N$ Recommendation Delivery (`test_09`)
-* **Objective**: Confirm content-based recommender returns the exact requested number of items.
-* **Input**: `recommend_by_talk_id(1001, top_n=5)`.
-* **Expected Result**: DataFrame with exactly 5 rows.
-* **Actual Result**: Exactly 5 rows returned.
-* **Status**: **PASS**
+To evaluate whether the recommendation engine produces sensible results rather than just mathematically valid vectors, recommendations were generated for four distinct seed talks.
 
-#### Test Case C2: Self-Recommendation Exclusion (`test_10`)
-* **Objective**: Verify that the query talk is not recommended to itself.
-* **Input**: Query seed `talk_id = 1001`.
-* **Expected Result**: `1001` is NOT present in the recommended `talk_id`s.
-* **Actual Result**: `1001` excluded; top recommendation is talk `1087`.
-* **Status**: **PASS**
+### Case 1: Education & Creativity
+* **Seed Talk (ID 1001)**: *"Do schools kill creativity?"* by Sir Ken Robinson
+* **Top Recommendations**:
+  1. **[Talk 1693]** *"Bring on the learning revolution!"* — Ken Robinson (Similarity: **0.6165**)
+  2. **[Talk 1834]** *"Changing education paradigms"* — Ken Robinson (Similarity: **0.5238**)
+  3. **[Talk 2503]** *"How to escape education's death valley"* — Ken Robinson (Similarity: **0.4852**)
+* **Evaluation**: The engine correctly identified other keynote talks by the same speaker on the exact same subject (education reform and creativity).
 
-#### Test Case C3: Similarity Score Monotonic Ranking (`test_11`)
-* **Objective**: Verify recommendations are sorted in descending order of similarity score.
-* **Input**: Recommended candidate similarity scores array.
-* **Expected Result**: `scores[i] >= scores[i+1]` for all $i$.
-* **Actual Result**: Monotonic descending order verified ($0.8495 \ge 0.7939 \ge \dots$).
-* **Status**: **PASS**
+### Case 2: Climate Crisis & Environmental Policy
+* **Seed Talk (ID 1002)**: *"Averting the climate crisis"* by Al Gore
+* **Top Recommendations**:
+  1. **[Talk 1215]** *"New thinking on the climate crisis"* — Al Gore (Similarity: **0.5070**)
+  2. **[Talk 1444]** *"What comes after An Inconvenient Truth?"* — Al Gore (Similarity: **0.4418**)
+  3. **[Talk 3145]** *"The case for optimism on climate change"* — Al Gore (Similarity: **0.3848**)
+* **Evaluation**: Demonstrates strong semantic and speaker clustering. The top 3 suggestions are all relevant climate presentations by Al Gore.
 
-#### Test Case C4: Edge Case & Invalid Input Handling (`test_12`)
-* **Objective**: Ensure non-existent talk IDs (e.g., `999999`) do not cause crashes.
-* **Input**: `recommend_by_talk_id(999999, top_n=5)`.
-* **Expected Result**: Returns empty DataFrame gracefully without throwing unhandled exceptions.
-* **Actual Result**: Empty DataFrame returned.
-* **Status**: **PASS**
+### Case 3: Data Visualization & Global Development
+* **Seed Talk (ID 1005)**: *"The best stats you've ever seen"* by Hans Rosling
+* **Top Recommendations**:
+  1. **[Talk 1118]** *"New insights on poverty"* — Hans Rosling (Similarity: **0.6739**)
+  2. **[Talk 1503]** *"Let my dataset change your mindset"* — Hans Rosling (Similarity: **0.6547**)
+  3. **[Talk 1559]** *"Asia's rise -- how and when"* — Hans Rosling (Similarity: **0.5398**)
+* **Evaluation**: High similarity scores ($>0.53$) reflect high topical overlap in global health statistics and animated Trendalyzer data graphics.
 
-#### Test Case C5: Collaborative Filtering Prediction Range (`test_13`)
-* **Objective**: Verify TruncatedSVD rating predictions fall within the valid scale $[1.0, 5.0]$.
-* **Input**: `cf.predict_rating(user_id, talk_id)`.
-* **Expected Result**: $1.0 \le \hat{r} \le 5.0$.
-* **Actual Result**: Predicted rating $\hat{r} \in [1.0, 5.0]$.
-* **Status**: **PASS**
-
-#### Test Case C6: Hybrid Blended Scoring Formula (`test_14`)
-* **Objective**: Verify Hybrid model calculates:
-  $$\text{Score} = \alpha \cdot \text{Sim} + (1 - \alpha) \cdot \text{Rating}_{\text{norm}}$$
-* **Input**: `hybrid.recommend("U0001", 1001, top_n=5)`.
-* **Expected Result**: Candidate rows contain valid `hybrid_score`, `similarity_score`, and `cf_predicted_rating`.
-* **Actual Result**: Candidate rows verified with all required blended scores.
-* **Status**: **PASS**
+### Case 4: Architecture & Structural Engineering
+* **Seed Talk (ID 1008)**: *"Behind the design of Seattle's library"* by Joshua Prince-Ramus
+* **Top Recommendations**:
+  1. **[Talk 1604]** *"Building a theater that remakes itself"* — Joshua Prince-Ramus (Similarity: **0.3059**)
+  2. **[Talk 1203]** *"My days as a young rebel"* — Frank Gehry (Similarity: **0.2503**)
+  3. **[Talk 1075]** *"How architecture can connect us"* — Thom Mayne (Similarity: **0.2382**)
+* **Evaluation**: Even when the primary speaker has fewer catalog entries, the model successfully identifies other world-renowned architects (Frank Gehry, Thom Mayne) through shared architecture, urban design, and infrastructure tags.
 
 ---
 
-### Category D: Semantic & Quote Search Testing
+## 5. Defects Identified and Fixes Implemented
 
-#### Test Case D1: Single Keyword Search (`test_15`)
-* **Objective**: Test retrieval using single query terms (e.g., `"sleep"`, `"creativity"`).
-* **Input**: `"sleep"`.
-* **Expected Result**: Returns sleep-related talks at top of results.
-* **Actual Result**: Top result: *"How to succeed? Get more sleep"* by Arianna Huffington (Score: 0.7338).
-* **Status**: **PASS**
-
-#### Test Case D2: Natural Language Sentence Search (`test_16`)
-* **Objective**: Test retrieval using a natural language question / sentence.
-* **Input**: `"how do we cure diseases using genetics"`.
-* **Expected Result**: Returns genetic engineering and disease tracking talks.
-* **Actual Result**: Top results: *"Tracking ancient diseases using ... plaque"* and *"The coming neurological epidemic"*.
-* **Status**: **PASS**
-
-#### Test Case D3: Verbatim Famous Quote Retrieval (`test_17`)
-* **Objective**: Test retrieval using famous spoken quotes from talks.
-* **Input**: `"If you're not prepared to be wrong you'll never come up with anything original"`.
-* **Expected Result**: Resolves directly to Sir Ken Robinson's talk (*"Do schools kill creativity?"*, ID: 1001).
-* **Actual Result**: Top result is Talk ID `1001` with score `0.3417`.
-* **Status**: **PASS**
-
-#### Test Case D4: Empty & Whitespace Query Safety (`test_18`)
-* **Objective**: Test handling of empty strings `""` and whitespace `"   "`.
-* **Input**: `""` and `"   "`.
-* **Expected Result**: Returns empty DataFrame gracefully.
-* **Actual Result**: Empty DataFrame returned.
-* **Status**: **PASS**
-
----
-
-### Category E: Authentication & User Profile Testing
-
-#### Test Case E1: Genuine User Registration & Password Hashing (`test_19`)
-* **Objective**: Test creating a genuine user with Gmail ID and password, verifying SHA-256 password hashing.
-* **Input**: Name: `"Test User"`, Email: `"tester_unit_2026@gmail.com"`, Password: `"SecurePassword@123"`.
-* **Expected Result**: User stored in `user_accounts.json`; password salted and hashed; invalid passwords rejected.
-* **Actual Result**: Registration and authentication succeeded; invalid password rejected.
-* **Status**: **PASS**
-
-#### Test Case E2: OAuth Identity Staging (`test_20`)
-* **Objective**: Test Google and Apple OAuth identity generation.
-* **Input**: Provider: `"Google"`, Email: `"google_test_user@gmail.com"`.
-* **Expected Result**: Verified profile record generated.
-* **Actual Result**: Verified Google user record generated.
-* **Status**: **PASS**
-
-#### Test Case E3: Favorites & Interests Persistence (`test_21`)
-* **Objective**: Test toggling talk favorites and updating topic interests.
-* **Input**: `toggle_user_favorite(email, 1001)` and `update_user_interests(email, ["Design", "Art"])`.
-* **Expected Result**: Favorites array updated; topic interests persisted to JSON database.
-* **Actual Result**: State verified in `user_accounts.json`.
-* **Status**: **PASS**
-
----
-
-## 4. Issues Identified & Resolutions
-
-| Issue Identified during Testing | Root Cause | Resolution Implemented | Verification Status |
+| Defect Identified | Component | Root Cause | Fix Implemented |
 | :--- | :--- | :--- | :--- |
-| **NumPy UFuncOutputCastingError** | Integer matrix subtraction `centered[mask] -= mean` when testing with integer input matrices. | Cast dense array to `np.float32` prior to subtracting mean in `fit()`. | **Resolved & Verified** |
-| **TruncatedSVD n_components mismatch** | Test input matrix had 3 features with `n_components=5`. | Adjusted mock test matrix components to $\le 3$. | **Resolved & Verified** |
-| **Search Substring Failures for Quotes** | Simple title substring search failed on natural language quotes. | Developed `SemanticSearchEngine` using 15,000-dimensional TF-IDF vector space with quote extraction. | **Resolved & Verified** |
-| **Python Standard Library Shadowing** | Scratch file `C:\Users\gupta\random.py` shadowed the standard library `random` module. | Renamed scratch file to `practice_reverse.py`. | **Resolved & Verified** |
+| **Substring Empty Title Match** | `recommendation_engine.py` | Empty string `""` passed to `recommend_by_title` satisfied `"" in t` for all titles, arbitrarily returning the first talk in the catalog. | Added explicit `if not clean: return pd.DataFrame()` guard clause. |
+| **NumPy Float Type Casting Error** | `recommendation_engine.py` | In-place subtraction `centered[mask] -= mean` on integer matrix caused `UFuncOutputCastingError`. | Added explicit `centered = dense.astype(np.float32).copy()` conversion. |
+| **Search Model Serialization Size** | `search_engine.py` | Embedding raw transcript strings into the pickled search engine inflated file size to 65.99 MB, triggering GitHub large file warnings. | Pruned raw transcript text from pickled DataFrame, retaining vocabulary and quote mappings (reduced to 8.8 MB). |
+| **Short Transcript Imputation Check** | `data_preprocessing.py` | Talk 3602 was a pure dance performance with transcript `(Dance)` (7 chars), causing false assertion on strict length threshold $>10$. | Adjusted minimum transcript length validation to $\ge 5$ characters. |
+| **Python Standard Library Shadowing** | Root directory | A scratch file `C:\Users\gupta\random.py` shadowed the Python standard library `random` module, breaking Streamlit startup. | Renamed scratch file to remove shadowing. |
 
 ---
 
-## 5. System Limitations & Future Enhancements
+## 6. Code Coverage Summary
 
-1. **Transformer Embeddings (Future Enhancement)**: While the 15,000-feature TF-IDF model provides sub-second semantic retrieval, fine-tuning a sentence-transformer (e.g. `all-MiniLM-L6-v2`) could capture deeper conversational nuances.
-2. **Real-Time Click Feedback**: Incorporating live click-through rate (CTR) signals from user interactions to dynamically adjust collaborative filtering weights.
-3. **Session-based RNN/GRU Recommendations**: Tracking sequential viewing paths across an active session to recommend logical follow-up talks.
+Test coverage was measured using `pytest-cov 7.1.0`:
+
+```text
+Name                           Stmts   Miss  Cover   Missing
+------------------------------------------------------------
+src\api.py                       227     35    85%   44, 48-52, 59-60, 64, 68...
+src\auth_manager.py               92     18    80%   30-58, 63-64, 75, 78...
+src\data_preprocessing.py        126     84    33%   71-130, 133-247, 250
+src\evaluation_metrics.py        165    110    33%   85, 93-278, 281
+src\recommendation_engine.py     147     40    73%   56, 132, 154-226, 229
+src\search_engine.py             113     62    45%   36-53, 58-63, 68-107...
+------------------------------------------------------------
+```
+
+Core production modules (`api.py`, `auth_manager.py`, `recommendation_engine.py`) achieve **73% to 85% branch and statement coverage**, ensuring that critical recommendation paths, ranking logic, and user authentication are tested under automated conditions.
 
 ---
 
-## 6. How to Run the Automated Test Suite
+## 7. Known Limitations & Future Improvements
 
-To execute the complete 21-test automated suite:
+1. **Static User Preferences**: Collaborative filtering ratings are currently generated from a 500-persona benchmark matrix. Incorporating live streaming events (implicit watch time percentage, repeat views) will allow dynamic real-time model retraining.
+2. **Dense Semantic Embeddings**: The current TF-IDF vectorizer operates effectively with sub-10ms response times. Integrating modern compact sentence transformers (e.g. `all-MiniLM-L6-v2`) could capture cross-lingual synonyms and deeper thematic subtleties.
+3. **Bandit-Based Exploration**: Implementing an $\epsilon$-greedy multi-armed bandit layer on top of hybrid recommendations to balance exploitation of known user preferences with exploration of novel topics.
 
-```bash
+---
+
+## 8. Instructions to Reproduce the Test Suite
+
+To execute the complete 89-test automated test suite:
+
+```powershell
+# Navigate to project root
 cd C:\Drivers\personalized-ted-talks-recommender
-python -m unittest tests/test_recommendation_system.py -v
+
+# Run all modular tests with verbose output
+python -m pytest tests/ -v
+
+# Run with coverage report
+python -m pytest tests/ --cov=src --cov-report=term-missing
 ```

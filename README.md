@@ -65,12 +65,16 @@ This project implements an end-to-end recommendation engine combining:
   - **Final Model Selection Justification**: The **Hybrid Engine** is selected as the primary production architecture for deployment in the Streamlit application due to its balanced performance, interpretability, and robustness to sparsity.
   - **Generated Evaluation Artifacts**: Saved comparison metrics and plots in [`evaluation_reports/`](evaluation_reports/) and interactive analysis in [`notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb`](notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb).
 
-### Milestone 4: Streamlit Web App Deployment & Documentation (Week 7–8)
+### Milestone 4: Streamlit Web App Deployment, Full Testing & Documentation (Week 7–8)
 - **Module 6: TalkWise Web Application & Authentication Flow**:
   - Implemented in [`src/app.py`](src/app.py) featuring the modern **TalkWise** design system with a dedicated split-screen **TED Sign In / Authentication page** and **Interest Categories Onboarding**.
   - Includes horizontal clickable **Interest Category Pills** (`All Topics`, `Technology`, `Science`, `Design`, `Business`, `Culture`, `Global Issues`, `Health`, `Innovation`, `Education`, `Psychology`, `Art`, `Environment`, `Creativity`).
   - Features real-time keyword search, multiple sorting modes (`Most Viewed`, `Most Relevant`, `Duration`, `Newest`), and responsive 3-column video cards with duration badges, category chips, and interactive favorites.
   - Full-stack integration with FastAPI REST backend (`src/api.py`) and unified launcher (`src/run_system.py`).
+- **Comprehensive Testing Stage & Quality Assurance**:
+  - Engineered an 89-test automated testing framework across 10 modular test files using `pytest` and `pytest-cov`.
+  - Achieved **100% test pass rate (89/89 passed)** covering dataset validation, text preprocessing, TF-IDF vectorization, recommendation ranking, cosine similarity bounds, edge-case robustness, evaluation metrics, and API endpoints.
+  - Produced detailed documentation and validation report in [`docs/TESTING_REPORT.md`](docs/TESTING_REPORT.md).
 - **Module 7: Presentation & Comprehensive Documentation**:
   - Prepared full technical documentation in [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md) covering all algorithms, design decisions, data pipeline stages, and deployment instructions.
 
@@ -90,7 +94,7 @@ This project implements an end-to-end recommendation engine combining:
 │       └── data_summary_stats.json          # Data quality summary metrics
 ├── docs/
 │   ├── PROJECT_DOCUMENTATION.md             # Comprehensive project documentation
-│   └── TESTING_REPORT.md                    # 21-Test automated testing suite report
+│   └── TESTING_REPORT.md                    # 89-Test automated testing suite report
 ├── eda_visualizations/                      # EDA charts and distribution plots
 ├── evaluation_reports/                      # Milestone 3 evaluation metrics and plots
 │   ├── model_comparison_metrics.csv         # Precision, Recall, MAP, NDCG table
@@ -101,7 +105,7 @@ This project implements an end-to-end recommendation engine combining:
 ├── models/
 │   ├── feature_artifacts.pkl                # Saved TF-IDF vectorizers & similarity matrices
 │   ├── recommendation_models.pkl            # Trained Content-Based, CF, and Hybrid models
-│   └── search_model.pkl                     # Semantic & Quote Vector Search Model
+│   └── search_model.pkl                     # Semantic & Quote Vector Search Model (8.8 MB)
 ├── notebooks/
 │   ├── Milestone_1_EDA_and_Preprocessing.ipynb # Milestone 1 notebook
 │   ├── Milestone_2_Modeling_and_Evaluation.ipynb # Milestone 2 modeling notebook
@@ -121,7 +125,17 @@ This project implements an end-to-end recommendation engine combining:
 │   ├── run_milestone1.py                    # Milestone 1 runner
 │   └── run_pipeline.py                      # Full end-to-end pipeline runner (Milestones 1-3)
 ├── tests/
-│   └── test_recommendation_system.py        # Automated test suite (21 unit & integration tests)
+│   ├── conftest.py                          # Pytest fixtures and model unpicklers
+│   ├── test_dataset.py                      # Dataset integrity and schema tests
+│   ├── test_preprocessing.py                # Text cleaning, cue stripping, and imputation tests
+│   ├── test_vectorization.py                # TF-IDF matrix dimensions, sparsity, and bounds tests
+│   ├── test_recommendation.py               # Content, SVD CF, and Hybrid engine tests
+│   ├── test_similarity.py                   # Cosine similarity bounds, symmetry, and ranking tests
+│   ├── test_edge_cases.py                   # Invalid inputs, cold start, and boundary tests
+│   ├── test_evaluation.py                   # Precision@K, Recall@K, MAP@K, NDCG@K metric tests
+│   ├── test_api.py                          # FastAPI endpoint integration tests
+│   ├── test_streamlit.py                    # Authentication, favorites, and UI search tests
+│   └── test_recommendation_system.py        # End-to-end regression test suite
 ├── requirements.txt                         # Python dependencies
 ├── LICENSE                                  # MIT License
 └── README.md                                # Project documentation
@@ -149,13 +163,23 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Run the End-to-End Pipeline
+### 3. Run Automated Tests & Verify Coverage
+To run the complete 89-test automated testing framework:
+```bash
+# Run all tests with verbose output
+python -m pytest tests/ -v
+
+# Run with test coverage analysis
+python -m pytest tests/ --cov=src --cov-report=term-missing
+```
+
+### 4. Run the End-to-End Pipeline
 To run data collection, cleaning, feature engineering, model training, and evaluation:
 ```bash
 python src/run_pipeline.py
 ```
 
-### 4. Launch the Integrated Application (API Backend + Frontend)
+### 5. Launch the Integrated Application (API Backend + Frontend)
 
 You can launch both the **FastAPI REST API Backend** and the **Streamlit Frontend** with a single command:
 
