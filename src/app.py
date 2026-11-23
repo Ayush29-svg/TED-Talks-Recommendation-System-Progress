@@ -10,6 +10,8 @@ import sys
 import json
 import time
 import pickle
+import html
+import textwrap
 import urllib.parse
 import pandas as pd
 import numpy as np
@@ -46,6 +48,39 @@ class ModelUnpickler(pickle.Unpickler):
             module = 'recommendation_engine'
         return super().find_class(module, name)
 
+def clean_display_text(text: str) -> str:
+    """Sanitize corrupted characters, mojibake, and encoding anomalies."""
+    if not isinstance(text, str):
+        return ""
+    replacements = {
+        'äóî': '—',
+        'äó_': "'",
+        'äóì': '"',
+        'äó\x9d': '"',
+        'äó¢': '•',
+        'äóñ': '–',
+        'äóè': '...',
+        'í©': 'é',
+        'í¨': 'è',
+        'í±': 'ñ',
+        'í³': 'ó',
+        'í¡': 'á',
+        'í\xad': 'í',
+        'íº': 'ú',
+        'Brení©': 'Brené',
+        'â€œ': '"',
+        'â€\x9d': '"',
+        'â€™': "'",
+        'â€˜': "'",
+        'â€”': '—',
+        'â€“': '–',
+        'â€¦': '...',
+        'Â': '',
+    }
+    for bad, good in replacements.items():
+        text = text.replace(bad, good)
+    return text.strip()
+
 @st.cache_resource(show_spinner=False)
 def load_assets():
     """Load cleaned dataset, recommendation models, and semantic search engine."""
@@ -53,6 +88,10 @@ def load_assets():
     models_path = os.path.join(BASE_DIR, 'models', 'recommendation_models.pkl')
     
     df_talks = pd.read_csv(data_path)
+    for col in ['title', 'main_speaker', 'speaker_occupation', 'description']:
+        if col in df_talks.columns:
+            df_talks[col] = df_talks[col].fillna('').astype(str).apply(clean_display_text)
+
     with open(models_path, 'rb') as f:
         saved_models = ModelUnpickler(f).load()
         
@@ -116,6 +155,53 @@ def get_card_thumbnail(category: str, talk_id: int) -> str:
     """Return high-res image URL for talk card."""
     base = CATEGORY_IMAGES.get(category, CATEGORY_IMAGES['Default'])
     return f"{base}&sig={talk_id}"
+
+def render_card_html(
+    talk: dict,
+    category: str,
+    thumb_url: str,
+    duration_str: str,
+    badge_text: str = "",
+    extra_meta_html: str = "",
+    matched_quote_html: str = ""
+) -> str:
+    """Render a clean HTML card with zero leading indentation to prevent markdown code-block bugs."""
+    speaker = html.escape(clean_display_text(str(talk.get('main_speaker', ''))))
+    occupation = html.escape(clean_display_text(str(talk.get('speaker_occupation', ''))))
+    title = html.escape(clean_display_text(str(talk.get('title', ''))))
+    desc = html.escape(clean_display_text(str(talk.get('description', ''))))
+    url = str(talk.get('url', 'https://www.ted.com')).strip()
+
+    try:
+        views_num = int(talk.get('views', 0))
+        views_str = f"{views_num:,}"
+    except (ValueError, TypeError):
+        views_str = "0"
+
+    tag_badge = badge_text if badge_text else category
+    occ_span = f" &bull; {occupation}" if occupation else ""
+
+    card_html = (
+        f'<div class="talk-card-wrapper">'
+        f'<div class="thumbnail-box">'
+        f'<img class="thumbnail-img" src="{thumb_url}" alt="talk thumbnail" />'
+        f'<div class="tag-badge">{tag_badge}</div>'
+        f'<div class="duration-badge">⏱ {duration_str}</div>'
+        f'</div>'
+        f'<div class="card-body">'
+        f'<div class="speaker-label">{speaker}{occ_span}</div>'
+        f'<div class="talk-headline">{title}</div>'
+        f'{matched_quote_html}'
+        f'<div class="description-snip">{desc}</div>'
+        f'{extra_meta_html}'
+        f'<div class="card-footer-stats">'
+        f'<span>👁 {views_str} views</span>'
+        f'<a class="watch-link" href="{url}" target="_blank">Watch Talk ↗</a>'
+        f'</div>'
+        f'</div>'
+        f'</div>'
+    )
+    return card_html
 
 # Initialize session state variables
 if 'authenticated' not in st.session_state:
@@ -671,24 +757,13 @@ elif st.session_state.current_page == 'profile':
                         tid = int(talk['talk_id'])
                         category = get_primary_category(talk['tags_string'])
                         thumb_url = get_card_thumbnail(category, tid)
-                        st.markdown(f"""
-                        <div class="talk-card-wrapper">
-                            <div class="thumbnail-box">
-                                <img class="thumbnail-img" src="{thumb_url}" alt="talk thumbnail" />
-                                <div class="tag-badge">{category}</div>
-                                <div class="duration-badge">⏱ {int(talk['duration_minutes'])} min</div>
-                            </div>
-                            <div class="card-body">
-                                <div class="speaker-label">{talk['main_speaker']}</div>
-                                <div class="talk-headline">{talk['title']}</div>
-                                <div class="description-snip">{talk['description']}</div>
-                                <div class="card-footer-stats">
-                                    <span>👁 {int(talk['views']):,} views</span>
-                                    <a class="watch-link" href="{talk.get('url', 'https://www.ted.com')}" target="_blank">Watch Talk ↗</a>
-                                </div>
-                            </div>
-                        </div>
-                        """, unsafe_allow_html=True)
+                        card_html = render_card_html(
+                            talk=talk,
+                            category=category,
+                            thumb_url=thumb_url,
+                            duration_str=f"{int(talk['duration_minutes'])} min"
+                        )
+                        st.markdown(card_html, unsafe_allow_html=True)
                         
                         rf_c1, rf_c2 = st.columns(2)
                         with rf_c1:
@@ -883,27 +958,17 @@ elif st.session_state.current_page == 'browse':
                     
                     matched_q_html = ""
                     if is_semantic_search and 'matched_quote' in talk and pd.notna(talk['matched_quote']):
-                        matched_q_html = f'<div class="quote-badge-box">💬 Matched Quote / Excerpt: {talk["matched_quote"]}</div>'
+                        clean_quote = html.escape(clean_display_text(str(talk["matched_quote"])))
+                        matched_q_html = f'<div class="quote-badge-box">💬 Matched Quote / Excerpt: {clean_quote}</div>'
                     
-                    st.markdown(f"""
-                    <div class="talk-card-wrapper">
-                        <div class="thumbnail-box">
-                            <img class="thumbnail-img" src="{thumb_url}" alt="talk thumbnail" />
-                            <div class="tag-badge">{category}</div>
-                            <div class="duration-badge">⏱ {duration_str}</div>
-                        </div>
-                        <div class="card-body">
-                            <div class="speaker-label">{talk['main_speaker']} &bull; {talk.get('speaker_occupation', '')}</div>
-                            <div class="talk-headline">{talk['title']}</div>
-                            {matched_q_html}
-                            <div class="description-snip">{talk.get('description', '')}</div>
-                            <div class="card-footer-stats">
-                                <span>👁 {int(talk.get('views', 0)):,} views</span>
-                                <a class="watch-link" href="{talk.get('url', 'https://www.ted.com')}" target="_blank">Watch Talk ↗</a>
-                            </div>
-                        </div>
-                    </div>
-                    """, unsafe_allow_html=True)
+                    card_html = render_card_html(
+                        talk=talk,
+                        category=category,
+                        thumb_url=thumb_url,
+                        duration_str=duration_str,
+                        matched_quote_html=matched_q_html
+                    )
+                    st.markdown(card_html, unsafe_allow_html=True)
                     
                     # Interactive actions below card
                     b_col1, b_col2 = st.columns([1, 1.4])
@@ -1052,27 +1117,16 @@ elif st.session_state.current_page == 'for_you':
                         cf_score = talk.get('cf_predicted_rating', 4.5)
                         sentiment = talk.get('dominant_sentiment', 'Inspiring')
                         
-                        st.markdown(f"""
-                        <div class="talk-card-wrapper">
-                            <div class="thumbnail-box">
-                                <img class="thumbnail-img" src="{thumb_url}" alt="talk thumbnail" />
-                                <div class="tag-badge" style="background: #e62b1e;">{int(h_score*100)}% Match</div>
-                                <div class="duration-badge">⏱ {duration_str}</div>
-                            </div>
-                            <div class="card-body">
-                                <div class="speaker-label">{talk['main_speaker']} &bull; <span style="color:#e62b1e;">{sentiment}</span></div>
-                                <div class="talk-headline">{talk['title']}</div>
-                                <div class="description-snip">{talk['description']}</div>
-                                <div style="margin-bottom: 8px; font-size: 0.8rem; color: #059669; font-weight: 600;">
-                                    Similarity: {sim_score:.2f} &bull; Community Rating: {cf_score:.1f}★
-                                </div>
-                                <div class="card-footer-stats">
-                                    <span>👁 {int(talk['views']):,} views</span>
-                                    <a class="watch-link" href="{talk.get('url', 'https://www.ted.com')}" target="_blank">Watch Talk ↗</a>
-                                </div>
-                            </div>
-                        </div>
-                        """, unsafe_allow_html=True)
+                        extra_meta = f'<div style="margin-bottom: 8px; font-size: 0.8rem; color: #059669; font-weight: 600;">Similarity: {sim_score:.2f} &bull; Community Rating: {cf_score:.1f}★</div>'
+                        card_html = render_card_html(
+                            talk=talk,
+                            category=category,
+                            thumb_url=thumb_url,
+                            duration_str=duration_str,
+                            badge_text=f"{int(h_score*100)}% Match",
+                            extra_meta_html=extra_meta
+                        )
+                        st.markdown(card_html, unsafe_allow_html=True)
     else:
         st.info("Generating personalized recommendations...")
 
