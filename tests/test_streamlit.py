@@ -6,6 +6,7 @@ import os
 import time
 import pytest
 import pandas as pd
+from src import auth_manager
 from src.auth_manager import (
     register_user,
     authenticate_user,
@@ -17,6 +18,12 @@ from src.auth_manager import (
     oauth_login
 )
 from src.search_engine import load_search_engine
+
+
+@pytest.fixture(autouse=True)
+def isolated_user_db(tmp_path, monkeypatch):
+    """Isolate auth tests from the persisted project user_accounts.json file."""
+    monkeypatch.setattr(auth_manager, "USERS_FILE", str(tmp_path / "user_accounts.json"))
 
 def test_password_hashing():
     """Verify cryptographic password hashing with SHA-256."""

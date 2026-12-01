@@ -1,6 +1,6 @@
 """
 TalkWise Authentication & User Profile Management System
-Handles persistent user registration, authentication, OAuth staging (Google, Apple, Facebook),
+Handles persistent user registration, authentication, Firebase identity sync, password resets,
 and profile state management.
 Author: Ayush Gupta
 """
@@ -8,6 +8,8 @@ import os
 import json
 import hashlib
 import re
+import secrets
+import time
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 
@@ -115,7 +117,7 @@ def authenticate_user(email: str, password: str) -> Dict[str, Any]:
     return {"success": True, "user": user}
 
 def oauth_login(provider: str, email: str, name: str) -> Dict[str, Any]:
-    """Authenticate or register user via simulated Google, Apple, or Facebook OAuth."""
+    """Authenticate or register user via OAuth."""
     email_clean = email.strip().lower()
     db = load_user_db()
     if email_clean in db:
@@ -138,6 +140,57 @@ def oauth_login(provider: str, email: str, name: str) -> Dict[str, Any]:
     db[email_clean] = user_record
     save_user_db(db)
     return {"success": True, "user": user_record}
+
+def sync_firebase_user(
+    uid: str,
+    email: str,
+    name: str,
+    provider: str = "Google (Firebase)",
+    photo_url: str = "",
+    email_verified: bool = True,
+) -> Dict[str, Any]:
+    """Create or update a local user profile from a verified Firebase Auth identity."""
+    email_clean = email.strip().lower()
+    if not is_valid_email(email_clean):
+        return {"success": False, "error": "Invalid email address from Firebase token."}
+
+    db = load_user_db()
+    username_base = email_clean.split('@')[0]
+    display_name = name.strip() or username_base.capitalize()
+    now_date = datetime.now().strftime("%Y-%m-%d")
+
+    if email_clean in db:
+        user_record = db[email_clean]
+        user_record["firebase_uid"] = uid
+        user_record["provider"] = provider
+        user_record["email_verified"] = email_verified
+        user_record["last_login"] = now_date
+        if display_name:
+            user_record["name"] = display_name
+        if photo_url:
+            user_record["photo_url"] = photo_url
+        save_user_db(db)
+        return {"success": True, "user": user_record, "is_new_user": False}
+
+    user_record = {
+        "name": display_name,
+        "username": f"@{username_base}",
+        "email": email_clean,
+        "firebase_uid": uid,
+        "password_hash": "",
+        "provider": provider,
+        "avatar": display_name[0].upper() if display_name else "T",
+        "photo_url": photo_url,
+        "email_verified": email_verified,
+        "created_at": now_date,
+        "last_login": now_date,
+        "interests": ["Technology", "Science", "Innovation"],
+        "favorites": [],
+        "watch_history": [],
+    }
+    db[email_clean] = user_record
+    save_user_db(db)
+    return {"success": True, "user": user_record, "is_new_user": True}
 
 def update_user_interests(email: str, interests: List[str]) -> bool:
     """Update topic interests for a given user."""
@@ -174,3 +227,116 @@ def record_watch_history(email: str, talk_id: int):
             history.insert(0, talk_id)
             db[email_clean]["watch_history"] = history[:50]
             save_user_db(db)
+
+
+def _get_reset_tokens_file() -> str:
+    """Resolve password reset token storage path alongside USERS_FILE."""
+    return os.path.join(os.path.dirname(USERS_FILE), "password_reset_tokens.json")
+
+
+def _load_reset_tokens() -> Dict[str, Any]:
+    path = _get_reset_tokens_file()
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_reset_tokens(tokens: Dict[str, Any]) -> None:
+    path = _get_reset_tokens_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(tokens, f, indent=2)
+
+
+def user_exists(email: str) -> bool:
+    """Return True if an account exists for the given email in local user storage."""
+    email_clean = email.strip().lower()
+    if not email_clean:
+        return False
+    db = load_user_db()
+    return email_clean in db
+
+
+def update_user_password(email: str, new_password: str) -> Dict[str, Any]:
+    """Update a user's hashed password in local storage."""
+    email_clean = email.strip().lower()
+    if not is_valid_email(email_clean):
+        return {"success": False, "error": "Invalid email address format."}
+    if len(new_password or "") < 6:
+        return {"success": False, "error": "Password must be at least 6 characters long."}
+
+    db = load_user_db()
+    if email_clean not in db:
+        return {"success": False, "error": "No account found with this email."}
+
+    db[email_clean]["password_hash"] = hash_password(new_password)
+    db[email_clean]["password_updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    save_user_db(db)
+    return {"success": True, "email": email_clean}
+
+
+def create_password_reset_token(email: str, ttl_seconds: int = 900) -> Dict[str, Any]:
+    """Generate and persist a hashed single-use password reset token with TTL."""
+    email_clean = email.strip().lower()
+    if not is_valid_email(email_clean):
+        return {"success": False, "error": "Invalid email address format."}
+
+    db = load_user_db()
+    if email_clean not in db:
+        return {"success": False, "error": "No account found with this email."}
+
+    raw_token = secrets.token_urlsafe(24)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now = time.time()
+
+    tokens = _load_reset_tokens()
+    # Purge expired or used tokens
+    tokens = {
+        k: v for k, v in tokens.items()
+        if not v.get("used") and float(v.get("expires_at", 0)) > now
+    }
+    tokens[token_hash] = {
+        "email": email_clean,
+        "expires_at": now + ttl_seconds,
+        "used": False,
+    }
+    _save_reset_tokens(tokens)
+    return {"success": True, "token": raw_token, "email": email_clean, "expires_in": ttl_seconds}
+
+
+def verify_password_reset_token(token: str) -> Dict[str, Any]:
+    """Verify whether a local password reset token is valid and unexpired."""
+    if not token or not token.strip():
+        return {"valid": False, "error": "Missing password reset token."}
+    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    tokens = _load_reset_tokens()
+    entry = tokens.get(token_hash)
+    if not entry or entry.get("used") or float(entry.get("expires_at", 0)) <= time.time():
+        return {"valid": False, "error": "Invalid or expired password reset token."}
+    return {"valid": True, "email": entry["email"]}
+
+
+def consume_password_reset_token(token: str, new_password: str) -> Dict[str, Any]:
+    """Consume a valid local password reset token and update the user's password."""
+    if len(new_password or "") < 6:
+        return {"success": False, "error": "Password must be at least 6 characters long."}
+
+    check = verify_password_reset_token(token)
+    if not check.get("valid"):
+        return {"success": False, "error": check.get("error", "Invalid or expired password reset token.")}
+
+    email_clean = check["email"]
+    update_res = update_user_password(email_clean, new_password)
+    if not update_res.get("success"):
+        return update_res
+
+    token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
+    tokens = _load_reset_tokens()
+    tokens.pop(token_hash, None)
+    _save_reset_tokens(tokens)
+    return {"success": True, "email": email_clean}

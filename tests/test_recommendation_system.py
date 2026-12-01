@@ -6,6 +6,7 @@ Author: Ayush Gupta
 """
 import os
 import sys
+import tempfile
 import unittest
 import pandas as pd
 import numpy as np
@@ -51,6 +52,16 @@ class TestRecommendationSystem(unittest.TestCase):
         cls.content_model = ContentBasedRecommender(
             mock_sim, cls.talk_ids, cls.titles, cls.speakers, cls.occupations, cls.tags
         )
+
+        # Isolate auth tests in a temporary directory so user_accounts.json stays clean
+        cls._orig_users_file = auth_manager.USERS_FILE
+        cls._temp_dir = tempfile.TemporaryDirectory()
+        auth_manager.USERS_FILE = os.path.join(cls._temp_dir.name, 'user_accounts.json')
+
+    @classmethod
+    def tearDownClass(cls):
+        auth_manager.USERS_FILE = cls._orig_users_file
+        cls._temp_dir.cleanup()
 
     # -------------------------------------------------------------------------
     # A. DATASET TESTING
@@ -224,7 +235,7 @@ class TestRecommendationSystem(unittest.TestCase):
         self.assertFalse(bad_auth['success'], "Invalid password should be rejected.")
 
     def test_20_oauth_simulated_login(self):
-        """Test Google / Apple OAuth user generation."""
+        """Test Google OAuth user generation."""
         oauth_user = auth_manager.oauth_login("Google", "google_test_user@gmail.com", "Google Tester")
         self.assertTrue(oauth_user['success'])
         self.assertEqual(oauth_user['user']['provider'], "Google")

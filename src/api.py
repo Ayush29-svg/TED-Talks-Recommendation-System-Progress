@@ -18,10 +18,19 @@ from pydantic import BaseModel, Field
 
 # Setup project paths
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.append(os.path.join(BASE_DIR, 'src'))
+if BASE_DIR not in sys.path:
+    sys.path.append(BASE_DIR)
+if os.path.join(BASE_DIR, 'src') not in sys.path:
+    sys.path.append(os.path.join(BASE_DIR, 'src'))
 
-import recommendation_engine
-from recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
+try:
+    from src import auth_manager, firebase_auth, recommendation_engine
+    from src.recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
+except ImportError:
+    import auth_manager
+    import firebase_auth
+    import recommendation_engine
+    from recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
 
 # Map __main__ references so unpickler handles serialized models smoothly
 current_module = sys.modules[__name__]
@@ -37,6 +46,7 @@ class ModelUnpickler(pickle.Unpickler):
 
 # Global in-memory storage for datasets and models
 data_store: Dict[str, Any] = {}
+auth_code_store = firebase_auth.OneTimeAuthCodeStore(ttl_seconds=120)
 
 def format_user_id(uid: Union[int, str]) -> str:
     """Standardize user IDs to Uxxxx format matching the interaction matrix."""
@@ -176,6 +186,8 @@ class HybridRequest(BaseModel):
     top_n: int = Field(5, ge=1, le=50, description="Number of recommendations to return")
     tag_filter: Optional[str] = Field(None, description="Optional topic tag filter")
 
+app.include_router(firebase_auth.create_auth_router(auth_code_store, auth_manager.sync_firebase_user))
+
 # ---------------------------------------------------------
 # API Endpoints
 # ---------------------------------------------------------
@@ -191,6 +203,16 @@ def root():
         "documentation": "/docs",
         "available_endpoints": [
             "GET /health",
+            "GET /auth/{provider} (google)",
+            "GET /auth/reset-password",
+            "GET /api/auth/firebase/config",
+            "POST /api/auth/firebase/verify",
+            "POST /api/auth/firebase/exchange",
+            "POST /api/auth/email/signup",
+            "POST /api/auth/email/login",
+            "POST /api/auth/password/forgot",
+            "GET /api/auth/password/verify",
+            "POST /api/auth/password/reset",
             "GET /api/talks",
             "GET /api/talks/{talk_id}",
             "GET /api/users",
@@ -450,4 +472,8 @@ def get_evaluation_metrics():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("api:app", host="127.0.0.1", port=8000, reload=True)
+    port = int(os.environ.get("API_PORT", "8000"))
+    sockets = firebase_auth.create_dual_stack_sockets(port)
+    config = uvicorn.Config(app, log_level="info")
+    server = uvicorn.Server(config)
+    server.run(sockets=sockets or None)

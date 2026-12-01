@@ -66,14 +66,14 @@ This project implements an end-to-end recommendation engine combining:
   - **Generated Evaluation Artifacts**: Saved comparison metrics and plots in [`evaluation_reports/`](evaluation_reports/) and interactive analysis in [`notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb`](notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb).
 
 ### Milestone 4: Streamlit Web App Deployment, Full Testing & Documentation (Week 7–8)
-- **Module 6: TalkWise Web Application & Authentication Flow**:
-  - Implemented in [`src/app.py`](src/app.py) featuring the modern **TalkWise** design system with a dedicated split-screen **TED Sign In / Authentication page** and **Interest Categories Onboarding**.
+- **Module 6: TalkWise Web Application & Firebase Authentication Flow**:
+  - Implemented in [`src/app.py`](src/app.py) and [`src/firebase_auth.py`](src/firebase_auth.py) featuring the **TalkWise** design system with a split-screen **TED Sign In / Firebase Google Sign-In / Email & Password / Password Reset** flow and **Interest Categories Onboarding**.
   - Includes horizontal clickable **Interest Category Pills** (`All Topics`, `Technology`, `Science`, `Design`, `Business`, `Culture`, `Global Issues`, `Health`, `Innovation`, `Education`, `Psychology`, `Art`, `Environment`, `Creativity`).
-  - Features real-time keyword search, multiple sorting modes (`Most Viewed`, `Most Relevant`, `Duration`, `Newest`), and responsive 3-column video cards with duration badges, category chips, and interactive favorites.
-  - Full-stack integration with FastAPI REST backend (`src/api.py`) and unified launcher (`src/run_system.py`).
+  - Features real-time semantic keyword/quote search, multiple sorting modes (`Most Viewed`, `Most Relevant`, `Duration`, `Newest`), and responsive 3-column video cards with duration badges, category chips, and interactive favorites.
+  - Full-stack integration with FastAPI REST backend (`src/api.py`), embedded auth fallback, and unified launcher (`src/run_system.py`).
 - **Comprehensive Testing Stage & Quality Assurance**:
-  - Engineered an 89-test automated testing framework across 10 modular test files using `pytest` and `pytest-cov`.
-  - Achieved **100% test pass rate (89/89 passed)** covering dataset validation, text preprocessing, TF-IDF vectorization, recommendation ranking, cosine similarity bounds, edge-case robustness, evaluation metrics, and API endpoints.
+  - Engineered a **98-test automated testing framework** across 11 modular test files using `pytest` and `pytest-cov`.
+  - Achieved **100% test pass rate (98/98 passed)** covering dataset validation, text preprocessing, TF-IDF vectorization, recommendation ranking, cosine similarity bounds, edge-case robustness, evaluation metrics, Firebase authentication, and API endpoints.
   - Produced detailed documentation and validation report in [`docs/TESTING_REPORT.md`](docs/TESTING_REPORT.md).
 - **Module 7: Presentation & Comprehensive Documentation**:
   - Prepared full technical documentation in [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md) covering all algorithms, design decisions, data pipeline stages, and deployment instructions.
@@ -94,7 +94,7 @@ This project implements an end-to-end recommendation engine combining:
 │       └── data_summary_stats.json          # Data quality summary metrics
 ├── docs/
 │   ├── PROJECT_DOCUMENTATION.md             # Comprehensive project documentation
-│   └── TESTING_REPORT.md                    # 89-Test automated testing suite report
+│   └── TESTING_REPORT.md                    # 98-Test automated testing suite report
 ├── eda_visualizations/                      # EDA charts and distribution plots
 ├── evaluation_reports/                      # Milestone 3 evaluation metrics and plots
 │   ├── model_comparison_metrics.csv         # Precision, Recall, MAP, NDCG table
@@ -114,6 +114,7 @@ This project implements an end-to-end recommendation engine combining:
 │   ├── api.py                               # FastAPI backend REST API service
 │   ├── app.py                               # TalkWise Streamlit frontend application
 │   ├── auth_manager.py                      # User authentication, registration & profile manager
+│   ├── firebase_auth.py                     # Firebase Web SDK verification, Google OAuth & password reset
 │   ├── search_engine.py                     # Semantic & Quote Vector Search Engine
 │   ├── run_system.py                        # Unified launcher for API & Frontend
 │   ├── data_collection.py                   # Dataset ingestion script
@@ -133,9 +134,15 @@ This project implements an end-to-end recommendation engine combining:
 │   ├── test_similarity.py                   # Cosine similarity bounds, symmetry, and ranking tests
 │   ├── test_edge_cases.py                   # Invalid inputs, cold start, and boundary tests
 │   ├── test_evaluation.py                   # Precision@K, Recall@K, MAP@K, NDCG@K metric tests
+│   ├── test_firebase_auth.py                # Firebase ID token verification & reset endpoint tests
 │   ├── test_api.py                          # FastAPI endpoint integration tests
 │   ├── test_streamlit.py                    # Authentication, favorites, and UI search tests
 │   └── test_recommendation_system.py        # End-to-end regression test suite
+├── .firebaserc                              # Firebase project alias configuration
+├── firebase.json                            # Firebase Auth provider & redirect URI configuration
+├── firebase_config.json                     # Public Firebase Web SDK client configuration
+├── start_all.bat                            # One-click Windows launcher (FastAPI + Streamlit)
+├── start_app.bat                            # One-click Windows launcher (Streamlit UI)
 ├── requirements.txt                         # Python dependencies
 ├── LICENSE                                  # MIT License
 └── README.md                                # Project documentation
@@ -164,7 +171,7 @@ pip install -r requirements.txt
 ```
 
 ### 3. Run Automated Tests & Verify Coverage
-To run the complete 89-test automated testing framework:
+To run the complete 98-test automated testing framework:
 ```bash
 # Run all tests with verbose output
 python -m pytest tests/ -v
@@ -200,11 +207,35 @@ This automatically initializes:
   python -m streamlit run src/app.py
   ```
 
-### 5. Interactive Notebooks
+### 6. Interactive Notebooks
 Explore the step-by-step notebooks:
 - **Milestone 1**: `notebooks/Milestone_1_EDA_and_Preprocessing.ipynb`
 - **Milestone 2**: `notebooks/Milestone_2_Modeling_and_Evaluation.ipynb`
 - **Milestone 3**: `notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb`
+
+---
+
+## Deployment Guide
+
+### Option A: Streamlit Community Cloud (Quickest Cloud Deployment)
+1. Push your latest code to GitHub (`student/Ayush29-svg`).
+2. Go to [share.streamlit.io](https://share.streamlit.io/) and sign in with GitHub.
+3. Click **New app**, select repository `personalized-ted-talks-recommender`, branch `student/Ayush29-svg`, and main file path `src/app.py`.
+4. Under **Advanced settings -> Secrets** (or Environment Variables), optionally set `PUBLIC_UI_URL`, `PUBLIC_API_URL`, and `ALLOWED_REDIRECT_ORIGINS` to your deployed `https://<your-app>.streamlit.app` URL.
+5. In **Firebase Console -> Authentication -> Settings -> Authorized domains**, add `<your-app>.streamlit.app` so Google Sign-In works on your live domain.
+
+### Option B: Split Cloud Deployment (Render / Railway for FastAPI + Streamlit)
+1. **Deploy FastAPI Backend (`src/api.py`)** as a Web Service on Render or Railway:
+   - **Build Command**: `pip install -r requirements.txt`
+   - **Start Command**: `uvicorn src.api:app --host 0.0.0.0 --port $PORT`
+   - **Environment Variables**: `ALLOWED_REDIRECT_ORIGINS=https://<your-streamlit-url>`
+2. **Deploy Streamlit Frontend (`src/app.py`)** on Streamlit Community Cloud or a second Web Service:
+   - **Start Command**: `streamlit run src/app.py --server.port $PORT --server.address 0.0.0.0`
+   - **Environment Variables**:
+     - `API_BASE_URL=https://<your-api-service-url>`
+     - `PUBLIC_API_URL=https://<your-api-service-url>`
+     - `PUBLIC_UI_URL=https://<your-streamlit-url>`
+3. Add both deployed domains in **Firebase Console -> Authentication -> Settings -> Authorized domains**.
 
 ---
 

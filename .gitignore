@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local ephemeral auth tokens and private Firebase Admin SDK keys
+data/processed/password_reset_tokens.json
+serviceAccountKey.json
+*firebase-adminsdk*.json

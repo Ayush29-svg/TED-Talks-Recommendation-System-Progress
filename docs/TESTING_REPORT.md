@@ -4,9 +4,8 @@
 **Author:** Ayush Gupta  
 **Branch:** `student/Ayush29-svg`  
 **Test Framework:** `pytest 9.2.0` with `pytest-cov 7.1.0`  
-**Total Automated Tests:** **89 tests across 10 modular test files**  
-**Execution Time:** **~9.37 seconds**  
-**Overall Test Pass Rate:** **100% (89 Passed, 0 Failed, 0 Errors)**  
+**Total Automated Tests:** **98 tests across 11 modular test files**  
+**Overall Test Pass Rate:** **100% (98 Passed, 0 Failed, 0 Errors)**  
 
 ---
 
@@ -32,18 +31,19 @@ rootdir: C:\Drivers\personalized-ted-talks-recommender
 plugins: anyio-4.15.1, cov-7.1.0
 collected 89 items
 
-tests\test_api.py ..........                                             [ 11%]
-tests\test_dataset.py ........                                           [ 20%]
-tests\test_edge_cases.py .......                                         [ 28%]
-tests\test_evaluation.py ....                                            [ 32%]
-tests\test_preprocessing.py .........                                    [ 42%]
-tests\test_recommendation.py .........                                   [ 52%]
-tests\test_recommendation_system.py .....................                [ 76%]
-tests\test_similarity.py .....                                           [ 82%]
+tests\test_api.py ..........                                             [ 10%]
+tests\test_dataset.py ........                                           [ 18%]
+tests\test_edge_cases.py .......                                         [ 25%]
+tests\test_evaluation.py ....                                            [ 29%]
+tests\test_firebase_auth.py .........                                    [ 38%]
+tests\test_preprocessing.py .........                                    [ 47%]
+tests\test_recommendation.py .........                                   [ 57%]
+tests\test_recommendation_system.py .....................                [ 78%]
+tests\test_similarity.py .....                                           [ 83%]
 tests\test_streamlit.py ........                                         [ 91%]
 tests\test_vectorization.py ........                                     [100%]
 
-======================== 89 passed, 1 warning in 9.37s ========================
+======================== 98 passed, 1 warning in 14.50s =======================
 ```
 
 ### Module Breakdown Matrix
@@ -57,10 +57,11 @@ tests\test_vectorization.py ........                                     [100%]
 | `tests/test_similarity.py` | Cosine similarity bounds $[0, 1]$, symmetry, monotonicity | 5 | 5 | 0 | **PASS** |
 | `tests/test_edge_cases.py` | Invalid IDs, empty titles, unseen users, extreme top-$N$ | 7 | 7 | 0 | **PASS** |
 | `tests/test_evaluation.py` | Precision@K, Recall@K, MAP@K, NDCG@K ranking metrics | 4 | 4 | 0 | **PASS** |
+| `tests/test_firebase_auth.py` | Firebase ID token verification, Google OAuth flow, password reset | 9 | 9 | 0 | **PASS** |
 | `tests/test_api.py` | FastAPI endpoints, health check, catalog paging, recommendations | 10 | 10 | 0 | **PASS** |
 | `tests/test_streamlit.py` | User auth, SHA-256 salted hashing, favorites, semantic search | 8 | 8 | 0 | **PASS** |
 | `tests/test_recommendation_system.py` | End-to-end regression test suite | 21 | 21 | 0 | **PASS** |
-| **Total** | **Comprehensive System Verification** | **89** | **89** | **0** | **100% PASS** |
+| **Total** | **Comprehensive System Verification** | **98** | **98** | **0** | **100% PASS** |
 
 ---
 

@@ -1,7 +1,7 @@
 """
 TalkWise: Personalized TED Talks Recommendation System
 Modern Full-Stack Application featuring TalkWise UI, Semantic Vector Search,
-Interactive Authentication Staging (Gmail, Google, Apple, Facebook),
+Firebase Authentication (Email/Password, Google Sign-In, Password Reset),
 User Profile Page under User DP, and YouTube-Style Filters.
 Author: Ayush Gupta
 """
@@ -13,6 +13,7 @@ import pickle
 import html
 import textwrap
 import urllib.parse
+import requests
 import pandas as pd
 import numpy as np
 import streamlit as st
@@ -29,6 +30,8 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(BASE_DIR, 'src'))
 
 API_BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000")
+PUBLIC_API_URL = os.environ.get("PUBLIC_API_URL", "http://localhost:8000")
+PUBLIC_UI_URL = os.environ.get("PUBLIC_UI_URL", "http://localhost:8501")
 
 # Import system modules
 import recommendation_engine
@@ -36,6 +39,18 @@ from recommendation_engine import ContentBasedRecommender, CollaborativeFilterin
 import search_engine
 from search_engine import SemanticSearchEngine, load_search_engine
 import auth_manager
+import firebase_auth
+
+@st.cache_resource(show_spinner=False)
+def ensure_auth_backend_running():
+    """Ensure a local Firebase Auth endpoint is listening on port 8000 even when Streamlit runs standalone."""
+    parsed = urllib.parse.urlparse(API_BASE_URL)
+    port = parsed.port or 8000
+    if parsed.hostname in ("127.0.0.1", "localhost", None):
+        return firebase_auth.start_embedded_auth_server(auth_manager.sync_firebase_user, port=port)
+    return False
+
+ensure_auth_backend_running()
 
 current_module = sys.modules[__name__]
 setattr(current_module, 'ContentBasedRecommender', ContentBasedRecommender)
@@ -205,17 +220,23 @@ def render_card_html(
 
 # Initialize session state variables
 if 'authenticated' not in st.session_state:
-    st.session_state.authenticated = True  # Default logged in for immediate evaluation
+    st.session_state.authenticated = False
 if 'current_page' not in st.session_state:
-    st.session_state.current_page = 'browse'  # 'signin', 'onboarding', 'browse', 'for_you', 'profile', 'about'
+    st.session_state.current_page = 'signin'  # 'signin', 'onboarding', 'browse', 'for_you', 'profile', 'about'
 if 'user_name' not in st.session_state:
-    st.session_state.user_name = 'Ayush Gupta'
+    st.session_state.user_name = ''
 if 'user_email' not in st.session_state:
-    st.session_state.user_email = 'ayush.gupta@gmail.com'
+    st.session_state.user_email = ''
 if 'username' not in st.session_state:
-    st.session_state.username = '@ayush_gupta'
+    st.session_state.username = ''
 if 'auth_provider' not in st.session_state:
-    st.session_state.auth_provider = 'Google Account'
+    st.session_state.auth_provider = ''
+if 'firebase_uid' not in st.session_state:
+    st.session_state.firebase_uid = ''
+if 'photo_url' not in st.session_state:
+    st.session_state.photo_url = ''
+if 'firebase_auth_error' not in st.session_state:
+    st.session_state.firebase_auth_error = ''
 if 'user_interests' not in st.session_state:
     st.session_state.user_interests = ['Technology', 'Science', 'Design', 'Innovation']
 if 'selected_category' not in st.session_state:
@@ -227,11 +248,72 @@ if 'sort_by' not in st.session_state:
 if 'page_number' not in st.session_state:
     st.session_state.page_number = 1
 if 'favorites' not in st.session_state:
-    st.session_state.favorites = [1001, 1002, 1005]  # Initial demo favorites
+    st.session_state.favorites = []
 if 'seed_talk_id' not in st.session_state:
     st.session_state.seed_talk_id = 1001
 if 'oauth_stage' not in st.session_state:
-    st.session_state.oauth_stage = None  # 'google', 'apple', 'facebook'
+    st.session_state.oauth_stage = None
+
+
+def format_api_error(data: Any, fallback: str = "Request failed.") -> str:
+    """Convert FastAPI/Pydantic error responses into a clean human-readable message."""
+    if not isinstance(data, dict):
+        return fallback
+    detail = data.get("detail")
+    if isinstance(detail, str) and detail.strip():
+        return detail.strip()
+    if isinstance(detail, list) and detail:
+        parts = []
+        for item in detail:
+            if isinstance(item, dict):
+                loc = [str(x) for x in item.get("loc", []) if x not in ("body", "query")]
+                field_label = loc[-1].replace("_", " ").capitalize() if loc else "Field"
+                msg = str(item.get("msg", "Invalid value"))
+                parts.append(f"{field_label}: {msg}")
+            else:
+                parts.append(str(item))
+        return " | ".join(parts)
+    return fallback
+
+
+def apply_authenticated_user(user_record: dict, default_provider: str = "Email & Password", next_page: str = "browse"):
+    """Populate Streamlit session state from an authenticated user record."""
+    st.session_state.authenticated = True
+    st.session_state.user_name = user_record.get('name', 'TalkWise User')
+    st.session_state.user_email = user_record.get('email', '')
+    st.session_state.username = user_record.get('username', '@user')
+    st.session_state.auth_provider = user_record.get('provider', default_provider)
+    st.session_state.firebase_uid = user_record.get('firebase_uid', '')
+    st.session_state.photo_url = user_record.get('photo_url', '')
+    st.session_state.user_interests = user_record.get('interests', ['Technology', 'Science'])
+    st.session_state.favorites = user_record.get('favorites', [])
+    st.session_state.oauth_stage = None
+    st.session_state.current_page = next_page
+
+
+# Handle Firebase Google Sign-In callback (?auth_code=...)
+incoming_auth_code = st.query_params.get("auth_code")
+if incoming_auth_code:
+    try:
+        exchange_resp = requests.post(
+            f"{API_BASE_URL}/api/auth/firebase/exchange",
+            json={"auth_code": incoming_auth_code},
+            timeout=5,
+        )
+        if exchange_resp.status_code == 200:
+            payload = exchange_resp.json()
+            target_page = "onboarding" if payload.get("is_new_user") else "browse"
+            apply_authenticated_user(payload["user"], default_provider="Google (Firebase)", next_page=target_page)
+            st.query_params.clear()
+            st.rerun()
+        else:
+            st.session_state.firebase_auth_error = "Google Sign-In session expired or invalid. Please sign in again."
+            st.session_state.current_page = 'signin'
+            st.query_params.clear()
+    except Exception:
+        st.session_state.firebase_auth_error = "Could not reach the FastAPI backend to complete Google Sign-In."
+        st.session_state.current_page = 'signin'
+        st.query_params.clear()
 
 # Custom CSS styling matching TalkWise (Image 1) & TED Sign In (Image 2)
 st.markdown("""
@@ -541,6 +623,8 @@ with nav_col3:
         with p_col2:
             if st.button("Logout", key="btn_logout", use_container_width=True):
                 st.session_state.authenticated = False
+                st.session_state.firebase_uid = ''
+                st.session_state.photo_url = ''
                 st.session_state.current_page = 'signin'
                 st.rerun()
     else:
@@ -578,32 +662,87 @@ if st.session_state.current_page == 'signin' or not st.session_state.authenticat
             c_btn1, c_btn2 = st.columns(2)
             with c_btn1:
                 if st.button("Sign In", type="primary", key="btn_signin_submit", use_container_width=True):
-                    res = auth_manager.authenticate_user(si_email, si_pass)
-                    if res['success']:
-                        u = res['user']
-                        st.session_state.authenticated = True
-                        st.session_state.user_name = u['name']
-                        st.session_state.user_email = u['email']
-                        st.session_state.username = u['username']
-                        st.session_state.auth_provider = u.get('provider', 'Email & Password')
-                        st.session_state.user_interests = u.get('interests', ['Technology', 'Science'])
-                        st.session_state.favorites = u.get('favorites', [1001, 1002])
-                        st.session_state.current_page = 'browse'
-                        st.success(f"Welcome back, {u['name']}!")
-                        st.rerun()
+                    if not si_email.strip() or not si_pass:
+                        st.error("Please enter both your email address and password.")
                     else:
-                        st.error(res.get('error', 'Authentication failed.'))
+                        login_ok = False
+                        login_err = "Authentication failed."
+                        logged_user = None
+                        try:
+                            resp = requests.post(
+                                f"{API_BASE_URL}/api/auth/email/login",
+                                json={"email": si_email.strip(), "password": si_pass},
+                                timeout=8,
+                            )
+                            data = resp.json()
+                            if resp.status_code == 200 and data.get("success"):
+                                login_ok = True
+                                logged_user = data["user"]
+                            else:
+                                login_err = format_api_error(data, login_err)
+                        except requests.RequestException:
+                            res = auth_manager.authenticate_user(si_email, si_pass)
+                            if res.get("success"):
+                                login_ok = True
+                                logged_user = res["user"]
+                            else:
+                                login_err = res.get("error", login_err)
+
+                        if login_ok and logged_user:
+                            apply_authenticated_user(logged_user, default_provider="Email & Password", next_page="browse")
+                            st.success(f"Welcome back, {logged_user['name']}!")
+                            st.rerun()
+                        else:
+                            st.error(login_err)
             with c_btn2:
                 if st.button("⚡ Quick Sign In as Ayush", key="btn_quick_ayush", use_container_width=True):
-                    st.session_state.authenticated = True
-                    st.session_state.user_name = "Ayush Gupta"
-                    st.session_state.user_email = "ayush.gupta@gmail.com"
-                    st.session_state.username = "@ayush_gupta"
-                    st.session_state.auth_provider = "Google Account"
-                    st.session_state.user_interests = ["Technology", "Science", "Design", "Innovation"]
-                    st.session_state.favorites = [1001, 1002, 1005]
-                    st.session_state.current_page = 'browse'
+                    apply_authenticated_user(
+                        {
+                            "name": "Ayush Gupta",
+                            "email": "ayush.gupta@gmail.com",
+                            "username": "@ayush_gupta",
+                            "provider": "Google Account",
+                            "interests": ["Technology", "Science", "Design", "Innovation"],
+                            "favorites": [1001, 1002, 1005],
+                        },
+                        default_provider="Google Account",
+                        next_page="browse",
+                    )
                     st.rerun()
+
+            with st.expander("🔁 Forgot Password?"):
+                st.caption("Enter your registered email address to receive a password reset link.")
+                fp_email = st.text_input("Registered Email Address", value=si_email, key="fp_email_input", placeholder="name@gmail.com")
+                if st.button("Send Password Reset Email", key="btn_forgot_password", use_container_width=True):
+                    if not fp_email.strip():
+                        st.error("Please enter your registered email address.")
+                    else:
+                        try:
+                            fp_resp = requests.post(
+                                f"{API_BASE_URL}/api/auth/password/forgot",
+                                json={"email": fp_email.strip()},
+                                timeout=10,
+                            )
+                            fp_data = fp_resp.json()
+                            if fp_resp.status_code == 200:
+                                st.session_state.fp_feedback = fp_data
+                            else:
+                                st.error(format_api_error(fp_data, "Could not initiate password reset."))
+                        except requests.RequestException:
+                            tok_res = auth_manager.create_password_reset_token(fp_email)
+                            if tok_res.get("success"):
+                                st.session_state.fp_feedback = {
+                                    "message": f"Password reset link generated for {tok_res['email']}.",
+                                    "reset_url": f"{PUBLIC_API_URL}/auth/reset-password?token={tok_res['token']}",
+                                }
+                            else:
+                                st.error(tok_res.get("error", "Could not initiate password reset."))
+
+                fp_feedback = st.session_state.get("fp_feedback")
+                if fp_feedback:
+                    st.info(fp_feedback.get("message", "Password reset instructions sent."))
+                    if fp_feedback.get("reset_url"):
+                        st.markdown(f"[Open Password Reset Page]({fp_feedback['reset_url']})")
 
         # Tab 2: Create a genuine user account
         with auth_tab2:
@@ -613,89 +752,71 @@ if st.session_state.current_page == 'signin' or not st.session_state.authenticat
             reg_pass2 = st.text_input("Confirm Password", type="password", key="reg_pass2_input")
             
             if st.button("Create Account & Join TalkWise", type="primary", key="btn_register_submit", use_container_width=True):
-                if not reg_name or not reg_email or not reg_pass1:
+                if not reg_name.strip() or not reg_email.strip() or not reg_pass1:
                     st.error("Please fill in all registration fields.")
+                elif len(reg_pass1) < 6:
+                    st.error("Password must be at least 6 characters long.")
                 elif reg_pass1 != reg_pass2:
                     st.error("Passwords do not match.")
                 else:
-                    reg_res = auth_manager.register_user(reg_name, reg_email, reg_pass1, provider="Email & Password")
-                    if reg_res['success']:
-                        u = reg_res['user']
-                        st.session_state.authenticated = True
-                        st.session_state.user_name = u['name']
-                        st.session_state.user_email = u['email']
-                        st.session_state.username = u['username']
-                        st.session_state.auth_provider = "Email & Password"
-                        st.session_state.user_interests = u['interests']
-                        st.session_state.favorites = []
-                        st.session_state.current_page = 'onboarding'
-                        st.success(f"Genuine Account created successfully for {u['name']}!")
+                    reg_ok = False
+                    reg_err = "Registration failed."
+                    new_user = None
+                    try:
+                        s_resp = requests.post(
+                            f"{API_BASE_URL}/api/auth/email/signup",
+                            json={"name": reg_name.strip(), "email": reg_email.strip(), "password": reg_pass1},
+                            timeout=10,
+                        )
+                        s_data = s_resp.json()
+                        if s_resp.status_code == 200 and s_data.get("success"):
+                            reg_ok = True
+                            new_user = s_data["user"]
+                        else:
+                            reg_err = format_api_error(s_data, reg_err)
+                    except requests.RequestException:
+                        reg_res = auth_manager.register_user(reg_name, reg_email, reg_pass1, provider="Email & Password")
+                        if reg_res.get("success"):
+                            reg_ok = True
+                            new_user = reg_res["user"]
+                        else:
+                            reg_err = reg_res.get("error", reg_err)
+
+                    if reg_ok and new_user:
+                        apply_authenticated_user(new_user, default_provider="Email & Password", next_page="onboarding")
+                        st.success(f"Account created successfully for {new_user['name']}!")
                         st.rerun()
                     else:
-                        st.error(reg_res.get('error', 'Registration failed.'))
+                        st.error(reg_err)
 
         st.markdown("<div style='text-align: center; margin: 20px 0; color: #94a3b8; font-size: 0.85rem;'>───────── Or continue with ─────────</div>", unsafe_allow_html=True)
-        
-        # Interactive OAuth Staging for Google, Apple, and Facebook
-        oa1, oa2, oa3 = st.columns(3)
-        with oa1:
-            if st.button("🇬 &nbsp; Google", key="oauth_btn_google", use_container_width=True):
-                st.session_state.oauth_stage = 'google'
-        with oa2:
-            if st.button(" &nbsp; Apple", key="oauth_btn_apple", use_container_width=True):
-                st.session_state.oauth_stage = 'apple'
-        with oa3:
-            if st.button("🇫 &nbsp; Facebook", key="oauth_btn_facebook", use_container_width=True):
-                st.session_state.oauth_stage = 'facebook'
 
-        # Render OAuth staging modal if clicked
-        if st.session_state.oauth_stage == 'google':
-            st.info("🔐 **Google Identity Staging**: Select account to continue to TalkWise")
-            g_email = st.text_input("Enter Gmail ID", value="ayush.gupta@gmail.com", key="g_oauth_email")
-            g_name = st.text_input("Google Account Name", value="Ayush Gupta", key="g_oauth_name")
-            if st.button("Verify & Sign In with Google", key="btn_confirm_google", type="primary"):
-                user_res = auth_manager.oauth_login("Google Account", g_email, g_name)
-                u = user_res['user']
-                st.session_state.authenticated = True
-                st.session_state.user_name = u['name']
-                st.session_state.user_email = u['email']
-                st.session_state.username = u['username']
-                st.session_state.auth_provider = "Google Account"
-                st.session_state.user_interests = u.get('interests', ["Technology", "Science"])
-                st.session_state.favorites = u.get('favorites', [1001, 1002])
-                st.session_state.oauth_stage = None
-                st.session_state.current_page = 'browse'
-                st.rerun()
+        if st.session_state.firebase_auth_error:
+            st.error(st.session_state.firebase_auth_error)
+            st.session_state.firebase_auth_error = ''
 
-        elif st.session_state.oauth_stage == 'apple':
-            st.info(" **Apple ID Staging**: Continue with Apple Identity")
-            a_email = st.text_input("Apple ID Email", value="ayush.apple@icloud.com", key="a_oauth_email")
-            if st.button("Sign In with Apple ID", key="btn_confirm_apple", type="primary"):
-                user_res = auth_manager.oauth_login("Apple ID", a_email, "Apple User")
-                u = user_res['user']
-                st.session_state.authenticated = True
-                st.session_state.user_name = u['name']
-                st.session_state.user_email = u['email']
-                st.session_state.username = u['username']
-                st.session_state.auth_provider = "Apple ID"
-                st.session_state.oauth_stage = None
-                st.session_state.current_page = 'browse'
-                st.rerun()
+        fb_configured = firebase_auth.is_firebase_configured()
 
-        elif st.session_state.oauth_stage == 'facebook':
-            st.info("🇫 **Facebook Login Staging**: Continue with Meta Identity")
-            fb_email = st.text_input("Facebook Email / Phone", value="ayush.fb@facebook.com", key="fb_oauth_email")
-            if st.button("Sign In with Facebook", key="btn_confirm_fb", type="primary"):
-                user_res = auth_manager.oauth_login("Facebook", fb_email, "Facebook User")
-                u = user_res['user']
-                st.session_state.authenticated = True
-                st.session_state.user_name = u['name']
-                st.session_state.user_email = u['email']
-                st.session_state.username = u['username']
-                st.session_state.auth_provider = "Facebook"
-                st.session_state.oauth_stage = None
-                st.session_state.current_page = 'browse'
-                st.rerun()
+        def render_firebase_auth_button(provider_key: str) -> str:
+            meta = firebase_auth.FIREBASE_PROVIDERS[provider_key]
+            auth_url = f"{PUBLIC_API_URL}/auth/{provider_key}?next={urllib.parse.quote(PUBLIC_UI_URL, safe='')}"
+            return (
+                f'<a href="{html.escape(auth_url)}" target="_self" style="'
+                'display: flex; align-items: center; justify-content: center; gap: 10px;'
+                'width: 100%; padding: 11px 14px; border-radius: 8px;'
+                'background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;'
+                'font-weight: 600; font-size: 0.93rem; text-decoration: none;'
+                'box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); margin-bottom: 10px;">'
+                f'{meta["icon_svg"]}<span>{html.escape(meta["button_text"])}</span></a>'
+            )
+
+        if fb_configured:
+            st.markdown(render_firebase_auth_button("google"), unsafe_allow_html=True)
+        else:
+            st.warning(
+                "Firebase Web SDK config (`apiKey` / `appId`) is not populated yet in `firebase_config.json`. "
+                "Run `firebase login` and fetch your Web SDK config to enable live Google Sign-In."
+            )
 
 # -----------------------------------------------------------------------------
 # PAGE 2: USER PROFILE PAGE (Under User DP)
@@ -705,14 +826,20 @@ elif st.session_state.current_page == 'profile':
     st.caption("Manage your verified TED identity, favorite saved talks, and personalized interest preferences.")
     
     # Large User Profile Banner
+    avatar_inner = (
+        f'<img src="{html.escape(st.session_state.photo_url)}" alt="Avatar" '
+        f'style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" />'
+        if st.session_state.get("photo_url")
+        else html.escape((st.session_state.user_name or "T")[0].upper())
+    )
     st.markdown(f"""
     <div class="profile-card">
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px;">
             <div style="display: flex; align-items: center; gap: 20px;">
-                <div class="profile-avatar-large">{st.session_state.user_name[0].upper()}</div>
+                <div class="profile-avatar-large">{avatar_inner}</div>
                 <div>
-                    <h2 style="margin: 0; font-size: 1.6rem; color: #ffffff;">{st.session_state.user_name}</h2>
-                    <div style="color: #94a3b8; font-size: 0.95rem; margin-top: 2px;">{st.session_state.username} &bull; {st.session_state.user_email}</div>
+                    <h2 style="margin: 0; font-size: 1.6rem; color: #ffffff;">{html.escape(st.session_state.user_name)}</h2>
+                    <div style="color: #94a3b8; font-size: 0.95rem; margin-top: 2px;">{html.escape(st.session_state.username)} &bull; {html.escape(st.session_state.user_email)}</div>
                     <div style="margin-top: 8px;">
                         <span style="background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); padding: 3px 10px; border-radius: 12px; font-size: 0.78rem; font-weight: 600;">
                             ✔ Verified {st.session_state.auth_provider}
@@ -1238,7 +1365,7 @@ elif st.session_state.current_page == 'about':
     with st.expander("🌐 Module 6: Full-Stack Integration & Deployment", expanded=True):
         st.markdown("""
         * **FastAPI Backend REST API (`src/api.py`)**: Built with FastAPI and Uvicorn. Exposes REST endpoints (`/health`, `/api/talks`, `/api/talks/{talk_id}`, `/api/users`, `/api/tags`, `/api/recommendations/content`, `/api/recommendations/collaborative`, `/api/recommendations/hybrid`, `/api/metrics`). Includes full CORS support and automated OpenAPI/Swagger documentation (`/docs`).
-        * **TalkWise Frontend Web Client (`src/app.py`)**: Multi-tab Streamlit dashboard with split-screen TED sign-in, genuine Gmail and password authentication, Google/Apple/Facebook auth staging, dedicated User Profile under DP, horizontal category filter pills, YouTube-style sorting and duration filters, and responsive 3-column video cards.
+        * **TalkWise Frontend Web Client (`src/app.py`)**: Multi-tab Streamlit dashboard with split-screen TED sign-in, Firebase Email/Password authentication with Forgot Password reset, Google Sign-In, dedicated User Profile under DP, horizontal category filter pills, YouTube-style sorting and duration filters, and responsive 3-column video cards.
         * **Unified System Launcher (`src/run_system.py`)**: Orchestrates both the backend Uvicorn server and the Streamlit frontend client with health verification and graceful shutdown.
         """)
 

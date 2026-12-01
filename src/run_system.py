@@ -34,22 +34,29 @@ def is_api_healthy(url="http://127.0.0.1:8000/health", timeout=2):
         return False
 
 def start_backend():
-    """Start the FastAPI backend server with Uvicorn."""
+    """Start the FastAPI backend server with Uvicorn bound to both 127.0.0.1 and ::1."""
     print("=" * 65)
     print("🚀 Starting FastAPI Backend REST API Server...")
-    print(f"📍 API will be available at: http://127.0.0.1:{API_PORT}")
-    print(f"📖 Swagger Documentation:   http://127.0.0.1:{API_PORT}/docs")
+    print(f"📍 API will be available at: http://localhost:{API_PORT}")
+    print(f"📖 Swagger Documentation:   http://localhost:{API_PORT}/docs")
     print("=" * 65)
-    cmd = [sys.executable, "-m", "uvicorn", "src.api:app", "--host", "127.0.0.1", "--port", str(API_PORT)]
-    return subprocess.Popen(cmd, cwd=BASE_DIR)
+    env = os.environ.copy()
+    env["API_PORT"] = str(API_PORT)
+    cmd = [sys.executable, os.path.join("src", "api.py")]
+    return subprocess.Popen(cmd, cwd=BASE_DIR, env=env)
 
 def start_frontend():
     """Start the Streamlit frontend dashboard."""
     print("=" * 65)
     print("🌐 Starting Streamlit Frontend Web Application...")
-    print(f"📍 Frontend will be available at: http://127.0.0.1:{UI_PORT}")
+    print(f"📍 Frontend will be available at: http://localhost:{UI_PORT}")
     print("=" * 65)
-    cmd = [sys.executable, "-m", "streamlit", "run", "src/app.py", "--server.port", str(UI_PORT)]
+    cmd = [
+        sys.executable, "-m", "streamlit", "run", "src/app.py",
+        "--server.port", str(UI_PORT),
+        "--server.headless", "true",
+        "--browser.gatherUsageStats", "false",
+    ]
     return subprocess.Popen(cmd, cwd=BASE_DIR)
 
 def main():
