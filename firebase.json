@@ -7,6 +7,7 @@
         "supportEmail": "ayush.gupta@gmail.com",
         "authorizedRedirectUris": [
           "https://infosys-tedtalk-project.firebaseapp.com/__/auth/handler",
+          "https://talkwise-ted-recommender.streamlit.app",
           "http://localhost:8000/auth/google",
           "http://localhost:8501"
         ]

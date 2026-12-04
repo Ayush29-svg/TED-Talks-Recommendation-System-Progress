@@ -4,6 +4,7 @@ Provides Firebase Web SDK configuration loading, cryptographic ID token verifica
 one-time auth code exchange for Streamlit, and the Google Sign-In browser page.
 """
 import os
+import html
 import json
 import time
 import socket
@@ -551,6 +552,132 @@ def render_google_signin_html(
         provider_key="google",
         verify_path=verify_path,
     )
+
+
+def render_inline_google_oauth_widget(
+    firebase_config: Dict[str, str],
+    redirect_url: str,
+    dark_mode: bool = False,
+) -> str:
+    """Render an embeddable Google Sign-In button that sends Firebase ID tokens directly back to Streamlit."""
+    meta = FIREBASE_PROVIDERS["google"]
+    config_json = json.dumps(firebase_config)
+    redirect_json = json.dumps(redirect_url)
+    bg = "#1c1c1e" if dark_mode else "#ffffff"
+    fg = "#f5f5f5" if dark_mode else "#121212"
+    border = "#2a2a2e" if dark_mode else "#d4d4d4"
+    err_fg = "#fca5a5" if dark_mode else "#b91c1c"
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    html, body {{
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }}
+    .oauth-btn {{
+      width: 100%;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      border-radius: 6px;
+      border: 1px solid {border};
+      background: {bg};
+      color: {fg};
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      box-sizing: border-box;
+      transition: border-color 0.15s ease;
+    }}
+    .oauth-btn:hover {{
+      border-color: #eb0028;
+    }}
+    .oauth-btn:disabled {{
+      opacity: 0.65;
+      cursor: wait;
+    }}
+    .hint {{
+      margin-top: 6px;
+      font-size: 0.78rem;
+      color: {err_fg};
+      text-align: center;
+      line-height: 1.35;
+      min-height: 16px;
+    }}
+  </style>
+</head>
+<body>
+  <button id="stGoogleBtn" class="oauth-btn" type="button">
+    {meta["icon_svg"]}
+    <span>{html.escape(meta["button_text"])}</span>
+  </button>
+  <div id="stGoogleStatus" class="hint"></div>
+  <script type="module">
+    import {{ initializeApp }} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+    import {{
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult
+    }} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+
+    const firebaseConfig = {config_json};
+    const redirectUrl = {redirect_json};
+    const btn = document.getElementById("stGoogleBtn");
+    const statusEl = document.getElementById("stGoogleStatus");
+
+    function completeLogin(idToken) {{
+      const baseTarget = redirectUrl || window.top.location.origin;
+      const target = new URL(baseTarget);
+      target.searchParams.set("fb_id_token", idToken);
+      (window.top || window).location.replace(target.toString());
+    }}
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({{ prompt: "select_account" }});
+
+    getRedirectResult(auth).then(async (res) => {{
+      if (res && res.user) {{
+        btn.disabled = true;
+        statusEl.textContent = "Completing Google Sign-In...";
+        completeLogin(await res.user.getIdToken());
+      }}
+    }}).catch((err) => {{
+      statusEl.textContent = err.message || "Google Sign-In failed.";
+    }});
+
+    btn.addEventListener("click", async () => {{
+      btn.disabled = true;
+      statusEl.textContent = "Opening Google Sign-In...";
+      try {{
+        const res = await signInWithPopup(auth, provider);
+        completeLogin(await res.user.getIdToken());
+      }} catch (err) {{
+        if (err && err.code === "auth/popup-blocked") {{
+          statusEl.textContent = "Redirecting to Google Sign-In...";
+          await signInWithRedirect(auth, provider);
+          return;
+        }}
+        btn.disabled = false;
+        if (err && err.code === "auth/unauthorized-domain") {{
+          statusEl.textContent = "Add '" + (window.top || window).location.hostname + "' to Firebase Authorized Domains to finish Google Sign-In.";
+        }} else {{
+          statusEl.textContent = (err && err.message) ? err.message : "Google Sign-In failed.";
+        }}
+      }}
+    }});
+  </script>
+</body>
+</html>"""
 
 
 IDENTITY_TOOLKIT_BASE = "https://identitytoolkit.googleapis.com/v1"

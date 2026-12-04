@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import ast
+import copy
 import html
 import pickle
 import urllib.parse
@@ -21,6 +22,7 @@ import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 from sklearn.decomposition import PCA
 
 # Configure page metadata and layout
@@ -536,7 +538,68 @@ defaults = {
 }
 for k, v in defaults.items():
     if k not in st.session_state:
-        st.session_state[k] = v
+        st.session_state[k] = copy.deepcopy(v)
+
+
+def reset_session_for_logout():
+    """Clear all authenticated user data and transient filters cleanly on logout."""
+    for k, v in defaults.items():
+        st.session_state[k] = copy.deepcopy(v)
+    for k in list(st.session_state.keys()):
+        if k.startswith(("browse_", "cat_onboard_", "star_radio_", "fy_", "prof_int_", "settings_")):
+            del st.session_state[k]
+    st.session_state.pop("fp_feedback", None)
+    st.session_state['settings_widget_ver'] = int(st.session_state.get('settings_widget_ver', 0)) + 1
+
+
+def _enter_guest_mode(next_page: str = "browse"):
+    apply_authenticated_user(
+        {
+            "name": "Guest Explorer",
+            "email": "",
+            "username": "@guest",
+            "provider": "Guest Session",
+            "interests": ["Technology", "Science", "Innovation"],
+            "favorites": [],
+            "watched_talks": [],
+            "user_ratings": {},
+            "watch_history": [],
+        },
+        default_provider="Guest Session",
+        next_page=next_page,
+        is_guest=True,
+    )
+
+
+def _nav_browse_cb():
+    if not st.session_state.authenticated:
+        _enter_guest_mode("browse")
+    else:
+        st.session_state.current_page = 'browse'
+
+
+def _nav_foryou_cb():
+    if not st.session_state.authenticated:
+        _enter_guest_mode("for_you")
+    else:
+        st.session_state.current_page = 'for_you'
+
+
+def _nav_about_cb():
+    st.session_state.current_page = 'about'
+
+
+def _nav_profile_cb():
+    st.session_state['settings_widget_ver'] = int(st.session_state.get('settings_widget_ver', 0)) + 1
+    st.session_state.current_page = 'profile'
+
+
+def _go_onboarding_cb():
+    st.session_state.current_page = 'onboarding'
+
+
+def _go_signin_cb():
+    st.session_state.current_page = 'signin'
 
 
 def format_api_error(data: Any, fallback: str = "Request failed.") -> str:
@@ -567,20 +630,23 @@ def apply_authenticated_user(user_record: dict, default_provider: str = "Email &
     st.session_state.auth_provider = user_record.get('provider', default_provider)
     st.session_state.firebase_uid = user_record.get('firebase_uid', '')
     st.session_state.photo_url = user_record.get('photo_url', '')
-    st.session_state.user_interests = user_record.get('interests', ['Technology', 'Science'])
+    st.session_state.user_interests = list(user_record.get('interests', ['Technology', 'Science']))
     st.session_state.favorites = list(user_record.get('favorites', []))
     st.session_state.watch_history = list(user_record.get('watch_history', []))
-    st.session_state.watched_talks = list(user_record.get('watched_talks', st.session_state.get('watched_talks', [])))
+    st.session_state.watched_talks = list(user_record.get('watched_talks', []))
+    st.session_state.dismissed_talks = []
     stored_ratings = user_record.get('user_ratings', {})
-    if isinstance(stored_ratings, dict) and stored_ratings:
+    if isinstance(stored_ratings, dict):
         st.session_state.user_ratings = {int(k): int(v) for k, v in stored_ratings.items() if str(k).isdigit()}
+    else:
+        st.session_state.user_ratings = {}
     default_settings = {
         'theme': 'light', 'cards_per_page': 9, 'auto_hide_watched': False,
         'show_sentiment': True, 'hybrid_alpha': 0.65,
     }
     if isinstance(user_record.get('settings'), dict):
         default_settings.update(user_record['settings'])
-        st.session_state.user_settings = default_settings
+    st.session_state.user_settings = default_settings
     st.session_state['settings_widget_ver'] = int(st.session_state.get('settings_widget_ver', 0)) + 1
     st.session_state.oauth_stage = None
     st.session_state.current_page = next_page
@@ -1110,14 +1176,22 @@ def show_talk_details_dialog(talk_id: int):
         st.link_button("▶ TED.com ↗", url, type="primary", use_container_width=True)
     with d_col2:
         is_fav = int(talk_id) in st.session_state.favorites
-        if st.button("❤️ Saved" if is_fav else "🤍 Save", key=f"dialog_fav_{talk_id}", use_container_width=True):
-            toggle_favorite_state(int(talk_id))
-            st.rerun()
+        st.button(
+            "❤️ Saved" if is_fav else "🤍 Save",
+            key=f"dialog_fav_{talk_id}",
+            on_click=toggle_favorite_state,
+            args=(int(talk_id),),
+            use_container_width=True,
+        )
     with d_col3:
         is_w = int(talk_id) in st.session_state.watched_talks
-        if st.button("✓ Watched" if is_w else "Mark Watched", key=f"dialog_watch_{talk_id}", use_container_width=True):
-            toggle_watched_state(int(talk_id))
-            st.rerun()
+        st.button(
+            "✓ Watched" if is_w else "Mark Watched",
+            key=f"dialog_watch_{talk_id}",
+            on_click=toggle_watched_state,
+            args=(int(talk_id),),
+            use_container_width=True,
+        )
     with d_col4:
         if st.button("✦ Similar", key=f"dialog_sim_{talk_id}", use_container_width=True):
             st.session_state.seed_talk_id = int(talk_id)
@@ -1221,6 +1295,33 @@ def render_talk_grid(
                             st.session_state.current_page = 'for_you'
                             st.rerun()
 
+
+# Handle direct serverless Firebase ID token callback (?fb_id_token=...)
+incoming_fb_token = st.query_params.get("fb_id_token")
+if incoming_fb_token:
+    try:
+        claims = firebase_auth.verify_firebase_id_token(str(incoming_fb_token))
+        sync_res = auth_manager.sync_firebase_user(
+            uid=claims["uid"],
+            email=claims["email"],
+            name=claims["name"],
+            provider=claims.get("provider", "Google (Firebase)"),
+            photo_url=claims.get("picture", ""),
+            email_verified=claims.get("email_verified", True),
+        )
+        if sync_res.get("success"):
+            target_page = "onboarding" if sync_res.get("is_new_user") else "browse"
+            apply_authenticated_user(sync_res["user"], default_provider="Google (Firebase)", next_page=target_page)
+            st.query_params.clear()
+            st.rerun()
+        else:
+            st.session_state.firebase_auth_error = sync_res.get("error", "Could not sync Google profile.")
+            st.session_state.current_page = 'signin'
+            st.query_params.clear()
+    except Exception as exc:
+        st.session_state.firebase_auth_error = f"Google Sign-In verification failed: {exc}"
+        st.session_state.current_page = 'signin'
+        st.query_params.clear()
 
 # Handle Firebase Google Sign-In callback (?auth_code=...)
 incoming_auth_code = st.query_params.get("auth_code")
@@ -1355,6 +1456,9 @@ st.markdown(f"""
         background-color: {T['card']} !important;
         background: {T['card']} !important;
         color: {T['text']} !important;
+        --background-color: {T['card']};
+        --secondary-background-color: {T['surface']};
+        --text-color: {T['text']};
         opacity: 1 !important;
         mask-image: none !important;
         -webkit-mask-image: none !important;
@@ -1363,10 +1467,48 @@ st.markdown(f"""
         box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38) !important;
     }}
     div[data-testid="stDialog"] div[role="dialog"] > div,
-    div[data-testid="stDialog"] div[role="dialog"] > div > div {{
+    div[data-testid="stDialog"] div[role="dialog"] > div > div,
+    div[data-testid="stDialog"] div[role="dialog"] section,
+    div[data-testid="stDialog"] div[role="dialog"] [data-testid="stDialogHeader"],
+    div[data-testid="stDialog"] div[role="dialog"] [data-testid="stVerticalBlock"],
+    div[data-baseweb="modal"] div[role="dialog"] > div,
+    div[data-baseweb="modal"] div[role="dialog"] > div > div {{
         background-color: {T['card']} !important;
+        color: {T['text']} !important;
         mask-image: none !important;
         -webkit-mask-image: none !important;
+    }}
+    div[data-testid="stDialog"] p,
+    div[data-testid="stDialog"] span,
+    div[data-testid="stDialog"] label,
+    div[data-testid="stDialog"] h1,
+    div[data-testid="stDialog"] h2,
+    div[data-testid="stDialog"] h3,
+    div[data-testid="stDialog"] [data-testid="stMarkdownContainer"] *,
+    div[data-baseweb="modal"] [role="dialog"] p,
+    div[data-baseweb="modal"] [role="dialog"] label,
+    div[data-baseweb="modal"] [role="dialog"] h1,
+    div[data-baseweb="modal"] [role="dialog"] h2,
+    div[data-baseweb="modal"] [role="dialog"] h3 {{
+        color: {T['text']} !important;
+    }}
+    div[data-testid="stDialog"] [aria-label="Close"],
+    div[data-testid="stDialog"] [aria-label="Close"] svg {{
+        color: {T['text']} !important;
+        fill: {T['text']} !important;
+    }}
+    [data-testid="stCode"],
+    [data-testid="stCode"] > div,
+    [data-testid="stCode"] pre,
+    [data-testid="stCode"] code,
+    [data-testid="stCode"] span {{
+        background-color: {T['surface']} !important;
+        color: {T['text']} !important;
+        -webkit-text-fill-color: {T['text']} !important;
+    }}
+    [data-testid="stCode"] > div {{
+        border: 1px solid {T['border']} !important;
+        border-radius: 8px !important;
     }}
 
     .stButton > button, div[data-testid="stDownloadButton"] > button, a[data-testid="stLinkButton"] {{
@@ -1499,6 +1641,10 @@ st.markdown(f"""
     [data-baseweb="popover"], [data-baseweb="menu"], ul[role="listbox"], ul[role="listbox"] li {{
         background-color: {T['card']} !important;
         color: {T['text']} !important;
+    }}
+    [data-baseweb="popover"], ul[role="listbox"] {{
+        min-width: max-content !important;
+        max-width: 92vw !important;
     }}
     ul[role="listbox"] li:hover {{
         background-color: {T['surface']} !important;
@@ -1887,29 +2033,29 @@ with nav_col1:
 with nav_col2:
     n1, n2, n3 = st.columns(3, gap="small")
     with n1:
-        if st.button("🔎 Browse", key="nav_browse", type="primary" if st.session_state.current_page == 'browse' else "secondary", use_container_width=True):
-            if not st.session_state.authenticated:
-                apply_authenticated_user(
-                    {"name": "Guest Explorer", "email": "", "username": "@guest", "provider": "Guest Session", "interests": st.session_state.user_interests, "favorites": st.session_state.favorites},
-                    default_provider="Guest Session", next_page="browse", is_guest=True,
-                )
-            else:
-                st.session_state.current_page = 'browse'
-            st.rerun()
+        st.button(
+            "🔎 Browse",
+            key="nav_browse",
+            type="primary" if st.session_state.current_page == 'browse' else "secondary",
+            on_click=_nav_browse_cb,
+            use_container_width=True,
+        )
     with n2:
-        if st.button("✨ For You", key="nav_foryou", type="primary" if st.session_state.current_page == 'for_you' else "secondary", use_container_width=True):
-            if not st.session_state.authenticated:
-                apply_authenticated_user(
-                    {"name": "Guest Explorer", "email": "", "username": "@guest", "provider": "Guest Session", "interests": st.session_state.user_interests, "favorites": st.session_state.favorites},
-                    default_provider="Guest Session", next_page="for_you", is_guest=True,
-                )
-            else:
-                st.session_state.current_page = 'for_you'
-            st.rerun()
+        st.button(
+            "✨ For You",
+            key="nav_foryou",
+            type="primary" if st.session_state.current_page == 'for_you' else "secondary",
+            on_click=_nav_foryou_cb,
+            use_container_width=True,
+        )
     with n3:
-        if st.button("ℹ️ About", key="nav_about", type="primary" if st.session_state.current_page == 'about' else "secondary", use_container_width=True):
-            st.session_state.current_page = 'about'
-            st.rerun()
+        st.button(
+            "ℹ️ About",
+            key="nav_about",
+            type="primary" if st.session_state.current_page == 'about' else "secondary",
+            on_click=_nav_about_cb,
+            use_container_width=True,
+        )
 
 with nav_col3:
     theme_icon = "☀️" if is_dark_mode else "🌙"
@@ -1921,38 +2067,35 @@ with nav_col3:
         with p_col1:
             fav_cnt = len(st.session_state.favorites)
             dp_label = f"👤 {st.session_state.username}" + (f" ({fav_cnt})" if fav_cnt else "")
-            if st.button(dp_label, key="btn_open_profile", type="primary" if st.session_state.current_page == 'profile' else "secondary", use_container_width=True):
-                st.session_state['settings_widget_ver'] = int(st.session_state.get('settings_widget_ver', 0)) + 1
-                st.session_state.current_page = 'profile'
-                st.rerun()
+            st.button(
+                dp_label,
+                key="btn_open_profile",
+                type="primary" if st.session_state.current_page == 'profile' else "secondary",
+                on_click=_nav_profile_cb,
+                use_container_width=True,
+            )
         with p_col2:
-            if st.button("Logout", key="btn_logout", use_container_width=True):
-                st.session_state.authenticated = False
-                st.session_state.is_guest = False
-                st.session_state.firebase_uid = ''
-                st.session_state.photo_url = ''
-                st.session_state.current_page = 'signin'
-                st.rerun()
+            st.button("Logout", key="btn_logout", on_click=reset_session_for_logout, use_container_width=True)
     elif st.session_state.authenticated and st.session_state.is_guest:
         g_col0, g_col1, g_col2 = st.columns([0.75, 1.3, 1.35], gap="small")
         with g_col0:
             st.button(theme_icon, key="btn_quick_theme_g", on_click=toggle_theme_quick_cb, help=theme_help, use_container_width=True)
         with g_col1:
-            if st.button("🎯 Interests", key="btn_guest_interests", type="primary" if st.session_state.current_page == 'onboarding' else "secondary", use_container_width=True):
-                st.session_state.current_page = 'onboarding'
-                st.rerun()
+            st.button(
+                "🎯 Interests",
+                key="btn_guest_interests",
+                type="primary" if st.session_state.current_page == 'onboarding' else "secondary",
+                on_click=_go_onboarding_cb,
+                use_container_width=True,
+            )
         with g_col2:
-            if st.button("Sign In | TED", key="btn_guest_signin", type="primary", use_container_width=True):
-                st.session_state.current_page = 'signin'
-                st.rerun()
+            st.button("Sign In | TED", key="btn_guest_signin", type="primary", on_click=_go_signin_cb, use_container_width=True)
     else:
         s_col0, s_col1 = st.columns([0.75, 2.25], gap="small")
         with s_col0:
             st.button(theme_icon, key="btn_quick_theme_s", on_click=toggle_theme_quick_cb, help=theme_help, use_container_width=True)
         with s_col1:
-            if st.button("Sign In | TED", key="btn_nav_signin", type="primary", use_container_width=True):
-                st.session_state.current_page = 'signin'
-                st.rerun()
+            st.button("Sign In | TED", key="btn_nav_signin", type="primary", on_click=_go_signin_cb, use_container_width=True)
 
 st.markdown(f"<hr style='margin-top: 8px; margin-bottom: 18px; border-color: {T['hr']};' />", unsafe_allow_html=True)
 
@@ -1998,41 +2141,69 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                         st.error(res.get("error", "Authentication failed."))
 
             with st.expander("🔁 Forgot Password?"):
-                st.caption("Enter your registered email address to request a password reset token.")
+                st.caption("Enter your registered email address to receive a verification reset link in your inbox.")
                 fp_email = st.text_input("Registered Email Address", value=si_email, key="fp_email_input", placeholder="name@gmail.com")
-                if st.button("Request Password Reset", key="btn_forgot_password", use_container_width=True):
-                    if not fp_email.strip():
-                        st.error("Please enter your registered email address.")
+                if st.button("Send Password Reset Email", key="btn_forgot_password", use_container_width=True):
+                    if not fp_email.strip() or not auth_manager.is_valid_email(fp_email):
+                        st.error("Please enter a valid email address.")
                     else:
-                        tok_res = auth_manager.create_password_reset_token(fp_email)
-                        if tok_res.get("success"):
+                        sent_via_fb = False
+                        fb_err = ""
+                        if firebase_auth.is_firebase_configured():
+                            try:
+                                firebase_auth.firebase_send_password_reset_email(fp_email.strip())
+                                sent_via_fb = True
+                            except Exception as exc:
+                                fb_err = str(exc)
+                        if sent_via_fb:
                             st.session_state.fp_feedback = {
-                                "message": f"Password reset token issued for {tok_res['email']}.",
-                                "token": tok_res["token"],
+                                "message": f"If an account exists for {fp_email.strip().lower()}, a password reset email has been sent. Paste the reset link or oobCode from your email below.",
+                            }
+                        elif auth_manager.user_exists(fp_email):
+                            st.session_state.fp_feedback = {
+                                "message": "This account uses local credentials and does not have an email transport linked. Sign in with your current password (and update it in Profile → Settings) or continue with Google.",
                             }
                         else:
-                            st.error(tok_res.get("error", "Could not initiate password reset."))
+                            st.session_state.fp_feedback = {
+                                "message": "If an account is registered for that email, reset instructions have been sent." if not fb_err else f"Could not send reset email ({fb_err}).",
+                            }
 
                 fp_feedback = st.session_state.get("fp_feedback")
                 if fp_feedback:
-                    st.info(fp_feedback.get("message", "Reset token generated below."))
-                    fp_tok = st.text_input("Reset Token", value=fp_feedback.get("token", ""), key="fp_token_input")
+                    st.info(fp_feedback.get("message", "Check your inbox for a password reset link."))
+                    fp_tok = st.text_input("Email Reset Link or Code (oobCode)", value="", key="fp_token_input", placeholder="Paste link or code from email")
                     fp_pw1 = st.text_input("New Password", type="password", key="fp_new_pw1", help="Minimum 6 characters")
                     fp_pw2 = st.text_input("Confirm New Password", type="password", key="fp_new_pw2")
                     if st.button("Update Password", type="primary", key="btn_confirm_reset", use_container_width=True):
                         if not fp_tok.strip() or not fp_pw1:
-                            st.error("Please enter the reset token and a new password.")
+                            st.error("Please paste the reset code/link from your email and enter a new password.")
                         elif len(fp_pw1) < 6:
                             st.error("Password must be at least 6 characters long.")
                         elif fp_pw1 != fp_pw2:
                             st.error("Passwords do not match.")
                         else:
-                            res_reset = auth_manager.consume_password_reset_token(fp_tok.strip(), fp_pw1)
-                            if res_reset.get("success"):
+                            code_clean = firebase_auth._extract_reset_code(fp_tok.strip())
+                            updated_ok = False
+                            err_msg = "Invalid or expired reset code."
+                            if firebase_auth.is_firebase_configured():
+                                try:
+                                    reset_email = firebase_auth.firebase_confirm_password_reset(code_clean, fp_pw1)
+                                    if reset_email:
+                                        auth_manager.update_user_password(reset_email, fp_pw1)
+                                    updated_ok = True
+                                except Exception as exc:
+                                    err_msg = str(exc)
+                            if not updated_ok:
+                                res_reset = auth_manager.consume_password_reset_token(code_clean, fp_pw1)
+                                if res_reset.get("success"):
+                                    updated_ok = True
+                                elif err_msg == "Invalid or expired reset code.":
+                                    err_msg = res_reset.get("error", err_msg)
+                            if updated_ok:
                                 st.session_state.fp_feedback = None
                                 st.success("Password updated! Sign in above with your new password.")
                             else:
-                                st.error(res_reset.get("error", "Invalid or expired reset token."))
+                                st.error(err_msg)
 
         with auth_tab2:
             reg_name = st.text_input("Full Name", placeholder="e.g. Alex Morgan", key="reg_name_input")
@@ -2050,6 +2221,11 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                 else:
                     reg_res = auth_manager.register_user(reg_name, reg_email, reg_pass1, provider="Email & Password")
                     if reg_res.get("success"):
+                        if firebase_auth.is_firebase_configured():
+                            try:
+                                firebase_auth.firebase_email_signup(reg_email.strip(), reg_pass1, reg_name.strip())
+                            except Exception:
+                                pass
                         apply_authenticated_user(reg_res["user"], default_provider="Email & Password", next_page="onboarding")
                         st.success(f"Account created successfully for {reg_res['user']['name']}!")
                         st.rerun()
@@ -2062,25 +2238,30 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
             st.error(st.session_state.firebase_auth_error)
             st.session_state.firebase_auth_error = ''
 
-        if firebase_auth.is_firebase_configured() and is_oauth_redirect_reachable():
-            meta = firebase_auth.FIREBASE_PROVIDERS["google"]
-            auth_url = f"{PUBLIC_API_URL}/auth/google?next={urllib.parse.quote(get_effective_ui_url(), safe='')}"
-            st.markdown(
-                f'<a href="{html.escape(auth_url)}" target="_self" style="'
-                'display: flex; align-items: center; justify-content: center; gap: 10px;'
-                'width: 100%; padding: 11px 14px; border-radius: 6px;'
-                'background: #ffffff; color: #121212; border: 1px solid #d4d4d4;'
-                'font-weight: 600; font-size: 0.93rem; text-decoration: none;'
-                'box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); margin-bottom: 10px;">'
-                f'{meta["icon_svg"]}<span>{html.escape(meta["button_text"])}</span></a>',
-                unsafe_allow_html=True,
-            )
+        if firebase_auth.is_firebase_configured():
+            if is_oauth_redirect_reachable():
+                meta = firebase_auth.FIREBASE_PROVIDERS["google"]
+                auth_url = f"{PUBLIC_API_URL}/auth/google?next={urllib.parse.quote(get_effective_ui_url(), safe='')}"
+                st.markdown(
+                    f'<a href="{html.escape(auth_url)}" target="_self" style="'
+                    'display: flex; align-items: center; justify-content: center; gap: 10px;'
+                    'width: 100%; padding: 11px 14px; border-radius: 6px;'
+                    'background: #ffffff; color: #121212; border: 1px solid #d4d4d4;'
+                    'font-weight: 600; font-size: 0.93rem; text-decoration: none;'
+                    'box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); margin-bottom: 10px;">'
+                    f'{meta["icon_svg"]}<span>{html.escape(meta["button_text"])}</span></a>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                oauth_html = firebase_auth.render_inline_google_oauth_widget(
+                    firebase_config=firebase_auth.get_firebase_web_config(),
+                    redirect_url=get_effective_ui_url(),
+                    dark_mode=is_dark_mode,
+                )
+                components.html(oauth_html, height=74)
 
         if st.button("👀 Explore Catalog as Guest", key="btn_guest_explore", use_container_width=True):
-            apply_authenticated_user(
-                {"name": "Guest Explorer", "email": "", "username": "@guest", "provider": "Guest Session", "interests": ["Technology", "Science", "Innovation"], "favorites": []},
-                default_provider="Guest Session", next_page="browse", is_guest=True,
-            )
+            _enter_guest_mode("browse")
             st.rerun()
 
 # -----------------------------------------------------------------------------
@@ -2403,6 +2584,18 @@ elif st.session_state.current_page == 'browse':
         st.success(st.session_state.live_sync_status)
         st.session_state.live_sync_status = ''
 
+    # Keep Browse filter widgets synchronized across page transitions
+    dur_options = ["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"]
+    sort_options = ["Most Viewed", "Most Relevant", "Duration (Short)", "Duration (Long)", "Newest"]
+    if st.session_state.get("browse_search_input") != st.session_state.search_query:
+        st.session_state["browse_search_input"] = st.session_state.search_query
+    if st.session_state.get("browse_dur_select") != st.session_state.browse_duration:
+        st.session_state["browse_dur_select"] = st.session_state.browse_duration if st.session_state.browse_duration in dur_options else dur_options[0]
+    if st.session_state.get("browse_sort_select") != st.session_state.sort_by:
+        st.session_state["browse_sort_select"] = st.session_state.sort_by if st.session_state.sort_by in sort_options else sort_options[0]
+    if st.session_state.get("browse_cat_pills") != st.session_state.selected_category:
+        st.session_state["browse_cat_pills"] = st.session_state.selected_category if st.session_state.selected_category in TOPIC_CATEGORIES else "All Topics"
+
     # Search, Duration & Sort Controls (single-pass callbacks eliminate double reruns)
     search_col, dur_col, sort_col, clr_col = st.columns([3.2, 1.15, 1.25, 0.7])
 
@@ -2418,7 +2611,8 @@ elif st.session_state.current_page == 'browse':
     with dur_col:
         st.selectbox(
             "Duration",
-            options=["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"],
+            options=dur_options,
+            index=dur_options.index(st.session_state.browse_duration) if st.session_state.browse_duration in dur_options else 0,
             key="browse_dur_select",
             label_visibility="collapsed",
             on_change=on_browse_dur_change,
@@ -2427,7 +2621,8 @@ elif st.session_state.current_page == 'browse':
     with sort_col:
         st.selectbox(
             "Sort by",
-            options=["Most Viewed", "Most Relevant", "Duration (Short)", "Duration (Long)", "Newest"],
+            options=sort_options,
+            index=sort_options.index(st.session_state.sort_by) if st.session_state.sort_by in sort_options else 0,
             key="browse_sort_select",
             label_visibility="collapsed",
             on_change=on_browse_sort_change,

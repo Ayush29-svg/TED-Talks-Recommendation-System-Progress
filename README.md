@@ -127,7 +127,7 @@ Then open **http://localhost:8501**.
 1. Push your code to branch `student/Ayush29-svg`.
 2. Open **https://share.streamlit.io**, sign in with GitHub, and click **Create app** -> **Deploy a public app from GitHub**.
 3. Select the repository, branch `student/Ayush29-svg`, and set **Main file path** to `src/app.py`.
-4. Click **Deploy**. Sign-in, account registration, in-app password reset, search, recommendations, 2D semantic maps, video playback, and Profile Settings all run inside `src/app.py` with automatic CSV/model rebuild fallbacks if host package versions differ.
+4. Click **Deploy**. Sign-in, account registration, Firebase email password reset, serverless Google Sign-In (`?fb_id_token=` callback verified in-process), search, recommendations, 2D semantic maps, video playback, and Profile Settings all run inside `src/app.py` with automatic CSV/model rebuild fallbacks. *(Add your deployed `.streamlit.app` hostname under **Firebase Console -> Authentication -> Settings -> Authorized domains** for Google Sign-In popups.)*
 
 ### Option 2: Docker / Render / Cloud Run
 Build and run directly with the included `Dockerfile`:

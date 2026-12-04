@@ -91,8 +91,11 @@ Evaluated across **467 held-out test users** (`22,059` interactions) and **300 W
 | Speaker filter ignored while semantic search text was active | `src/app.py` | Enforced `speaker_filter` in `_cached_browse_catalog` search branch and cleared query state on `"All by <Speaker>"`. |
 | Settings (`Theme`, `Talks per Page`) reverted or needed a second click | `src/app.py` | Added instant `on_change` handlers, quick top-nav `🌙`/`☀️` toggle, and `settings_widget_ver` remount synchronization across pages. |
 | Dark Theater had low contrast on inactive tabs, captions, `?` help icon & pills | `src/app.py` | Styled `[role="tab"]`, `[data-baseweb="tab"]`, `stCaptionContainer`, `stTooltipIcon`, active pill selectors, and `Plotly` (`theme=None`). |
-| Top-navigation buttons truncated at `1280x800` | `src/app.py` | Rebalanced header column weights (`[1.3, 3.0, 2.9]`) so theme icon, handle, and `Logout` display cleanly. |
-| Developer demo sign-in shortcut & external localhost reset dependency | `src/app.py` | Removed `Demo Sign In (Ayush)` & password autofill; added standalone in-app Forgot Password reset and CSV/model unpickle fallbacks. |
+| Top-navigation buttons truncated at `1280x800` | `src/app.py` | Rebalanced header column weights (`[1.3, 3.0, 2.9]`) and switched nav actions to single-pass `on_click` callbacks (`_nav_browse_cb`, `_nav_foryou_cb`, etc.). |
+| Developer demo sign-in shortcut & password reset token exposure | `src/app.py` | Removed `Demo Sign In (Ayush)` & autofill; replaced token pre-fill with email-verified Firebase reset flow (`firebase_send_password_reset_email`). |
+| Google OAuth hidden on single-URL Streamlit Cloud deployments | `src/app.py`, `src/firebase_auth.py` | Added serverless `render_inline_google_oauth_widget()` + in-process `?fb_id_token=` verification (`verify_firebase_id_token`). |
+| User session state leaked across Logout; Browse `Duration` visually reset | `src/app.py` | Added `reset_session_for_logout()`, cleaned `apply_authenticated_user()`, and synchronized `Browse` widget keys on page return. |
+| Dark Mode `Info` dialog white backdrop, Light Mode blank `st.code`, modal closing on Save/Watch | `src/app.py` | Scoped dialog (`stDialog`), code (`stCode`), and popover CSS rules cleanly; wired modal `Save`/`Mark Watched` via callbacks without `st.rerun()`. |
 
 ---
 
