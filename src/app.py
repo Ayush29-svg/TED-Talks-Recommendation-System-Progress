@@ -55,6 +55,35 @@ API_BASE_URL = _read_config("API_BASE_URL", "http://127.0.0.1:8000")
 PUBLIC_API_URL = _read_config("PUBLIC_API_URL", "http://localhost:8000")
 PUBLIC_UI_URL = _read_config("PUBLIC_UI_URL", "http://localhost:8501")
 
+
+def get_effective_ui_url() -> str:
+    """Return the active public URL, inferring HTTPS host cleanly in cloud deployments."""
+    if PUBLIC_UI_URL not in ("http://localhost:8501", "http://127.0.0.1:8501", ""):
+        return PUBLIC_UI_URL.rstrip("/")
+    try:
+        headers = getattr(getattr(st, "context", None), "headers", None) or {}
+        host = str(headers.get("host") or "").strip()
+        if host and not host.startswith("localhost") and not host.startswith("127.0.0.1"):
+            return f"https://{host}"
+    except Exception:
+        pass
+    return PUBLIC_UI_URL.rstrip("/")
+
+
+def is_oauth_redirect_reachable() -> bool:
+    """True when Google OAuth redirect URL is reachable from the visitor's browser."""
+    if PUBLIC_API_URL.startswith("https://") or (
+        not PUBLIC_API_URL.startswith("http://localhost")
+        and not PUBLIC_API_URL.startswith("http://127.0.0.1")
+    ):
+        return True
+    try:
+        headers = getattr(getattr(st, "context", None), "headers", None) or {}
+        host = str(headers.get("host") or "").strip().lower()
+        return (not host) or host.startswith("localhost") or host.startswith("127.0.0.1")
+    except Exception:
+        return True
+
 # Import system modules
 try:
     from src import auth_manager, firebase_auth, live_updater, recommendation_engine, search_engine
@@ -129,9 +158,13 @@ def load_assets():
     ratings_path = os.path.join(BASE_DIR, 'data', 'processed', 'talk_ratings_matrix.csv')
     models_path = os.path.join(BASE_DIR, 'models', 'recommendation_models.pkl')
 
+    df_talks = None
     if os.path.exists(ui_pkl_path):
-        df_talks = pd.read_pickle(ui_pkl_path)
-    else:
+        try:
+            df_talks = pd.read_pickle(ui_pkl_path)
+        except Exception:
+            df_talks = None
+    if df_talks is None:
         df_talks = pd.read_csv(
             data_path,
             usecols=lambda c: c in _UI_CATALOG_COLS,
@@ -148,14 +181,30 @@ def load_assets():
     else:
         df_ratings = pd.DataFrame()
 
-    with open(models_path, 'rb') as f:
-        saved_models = ModelUnpickler(f).load()
+    saved_models = None
+    if os.path.exists(models_path):
+        try:
+            with open(models_path, 'rb') as f:
+                saved_models = ModelUnpickler(f).load()
+        except Exception:
+            saved_models = None
+    if saved_models is None:
+        try:
+            from src import feature_engineering as _fe
+        except ImportError:
+            import feature_engineering as _fe
+        _fe.build_vectorizers()
+        saved_models = recommendation_engine.train_and_evaluate_models()
 
     search_path = os.path.join(BASE_DIR, 'models', 'search_model.pkl')
+    s_engine = None
     if os.path.exists(search_path):
-        with open(search_path, 'rb') as sf:
-            s_engine = ModelUnpickler(sf).load()
-    else:
+        try:
+            with open(search_path, 'rb') as sf:
+                s_engine = ModelUnpickler(sf).load()
+        except Exception:
+            s_engine = None
+    if s_engine is None:
         s_engine = load_search_engine()
 
     base_talk_lookup = df_talks.set_index('talk_id').to_dict(orient='index')
@@ -986,7 +1035,7 @@ def show_talk_details_dialog(talk_id: int):
             st.markdown(f'<div style="margin-top:6px;">{tags_html}</div>', unsafe_allow_html=True)
 
         # Shareable deep-link & user feedback controls
-        st.caption(f"Shareable link: `{PUBLIC_UI_URL}/?talk={int(talk_id)}`")
+        st.caption(f"Shareable link: `{get_effective_ui_url()}/?talk={int(talk_id)}`")
         rc1, rc2 = st.columns([2, 1.3], vertical_alignment="center")
         with rc1:
             star_opts = ["Unrated", "1 ★", "2 ★", "3 ★", "4 ★", "5 ★"]
@@ -1934,67 +1983,60 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
 
         with auth_tab1:
             si_email = st.text_input("Gmail or Email address", value=st.session_state.user_email, key="si_email_field", placeholder="name@gmail.com")
-            si_pass = st.text_input("Password", type="password", value="Ayush@123" if si_email == "ayush.gupta@gmail.com" else "", key="si_pass_field", placeholder="Enter your password")
+            si_pass = st.text_input("Password", type="password", value="", key="si_pass_field", placeholder="Enter your password")
 
-            c_btn1, c_btn2 = st.columns(2)
-            with c_btn1:
-                if st.button("Sign In", type="primary", key="btn_signin_submit", use_container_width=True):
-                    if not si_email.strip() or not si_pass:
-                        st.error("Please enter both your email address and password.")
+            if st.button("Sign In", type="primary", key="btn_signin_submit", use_container_width=True):
+                if not si_email.strip() or not si_pass:
+                    st.error("Please enter both your email address and password.")
+                else:
+                    res = auth_manager.authenticate_user(si_email, si_pass)
+                    if res.get("success"):
+                        apply_authenticated_user(res["user"], default_provider="Email & Password", next_page="browse")
+                        st.success(f"Welcome back, {res['user']['name']}!")
+                        st.rerun()
                     else:
-                        res = auth_manager.authenticate_user(si_email, si_pass)
-                        if res.get("success"):
-                            apply_authenticated_user(res["user"], default_provider="Email & Password", next_page="browse")
-                            st.success(f"Welcome back, {res['user']['name']}!")
-                            st.rerun()
-                        else:
-                            st.error(res.get("error", "Authentication failed."))
-            with c_btn2:
-                if st.button("⚡ Demo Sign In (Ayush)", key="btn_quick_ayush", use_container_width=True):
-                    demo_user = auth_manager.get_user_by_email("ayush.gupta@gmail.com") or {
-                        "name": "Ayush Gupta",
-                        "email": "ayush.gupta@gmail.com",
-                        "username": "@ayush_gupta",
-                        "provider": "Google Account",
-                        "interests": ["Technology", "Science", "Design", "Innovation"],
-                        "favorites": [1001, 1002, 1005],
-                    }
-                    apply_authenticated_user(demo_user, default_provider="Google Account", next_page="browse")
-                    st.rerun()
+                        st.error(res.get("error", "Authentication failed."))
 
             with st.expander("🔁 Forgot Password?"):
-                st.caption("Enter your registered email address to receive a password reset link.")
+                st.caption("Enter your registered email address to request a password reset token.")
                 fp_email = st.text_input("Registered Email Address", value=si_email, key="fp_email_input", placeholder="name@gmail.com")
-                if st.button("Send Password Reset Email", key="btn_forgot_password", use_container_width=True):
+                if st.button("Request Password Reset", key="btn_forgot_password", use_container_width=True):
                     if not fp_email.strip():
                         st.error("Please enter your registered email address.")
                     else:
-                        try:
-                            fp_resp = requests.post(f"{API_BASE_URL}/api/auth/password/forgot", json={"email": fp_email.strip()}, timeout=10)
-                            fp_data = fp_resp.json()
-                            if fp_resp.status_code == 200:
-                                st.session_state.fp_feedback = fp_data
-                            else:
-                                st.error(format_api_error(fp_data, "Could not initiate password reset."))
-                        except requests.RequestException:
-                            tok_res = auth_manager.create_password_reset_token(fp_email)
-                            if tok_res.get("success"):
-                                st.session_state.fp_feedback = {
-                                    "message": f"Password reset link generated for {tok_res['email']}.",
-                                    "reset_url": f"{PUBLIC_API_URL}/auth/reset-password?token={tok_res['token']}",
-                                }
-                            else:
-                                st.error(tok_res.get("error", "Could not initiate password reset."))
+                        tok_res = auth_manager.create_password_reset_token(fp_email)
+                        if tok_res.get("success"):
+                            st.session_state.fp_feedback = {
+                                "message": f"Password reset token issued for {tok_res['email']}.",
+                                "token": tok_res["token"],
+                            }
+                        else:
+                            st.error(tok_res.get("error", "Could not initiate password reset."))
 
                 fp_feedback = st.session_state.get("fp_feedback")
                 if fp_feedback:
-                    st.info(fp_feedback.get("message", "Password reset instructions sent."))
-                    if fp_feedback.get("reset_url"):
-                        st.markdown(f"[Open Password Reset Page]({fp_feedback['reset_url']})")
+                    st.info(fp_feedback.get("message", "Reset token generated below."))
+                    fp_tok = st.text_input("Reset Token", value=fp_feedback.get("token", ""), key="fp_token_input")
+                    fp_pw1 = st.text_input("New Password", type="password", key="fp_new_pw1", help="Minimum 6 characters")
+                    fp_pw2 = st.text_input("Confirm New Password", type="password", key="fp_new_pw2")
+                    if st.button("Update Password", type="primary", key="btn_confirm_reset", use_container_width=True):
+                        if not fp_tok.strip() or not fp_pw1:
+                            st.error("Please enter the reset token and a new password.")
+                        elif len(fp_pw1) < 6:
+                            st.error("Password must be at least 6 characters long.")
+                        elif fp_pw1 != fp_pw2:
+                            st.error("Passwords do not match.")
+                        else:
+                            res_reset = auth_manager.consume_password_reset_token(fp_tok.strip(), fp_pw1)
+                            if res_reset.get("success"):
+                                st.session_state.fp_feedback = None
+                                st.success("Password updated! Sign in above with your new password.")
+                            else:
+                                st.error(res_reset.get("error", "Invalid or expired reset token."))
 
         with auth_tab2:
-            reg_name = st.text_input("Full Name", placeholder="e.g. Ayush Gupta", key="reg_name_input")
-            reg_email = st.text_input("Gmail or Email ID", placeholder="e.g. ayush.gupta@gmail.com", key="reg_email_input")
+            reg_name = st.text_input("Full Name", placeholder="e.g. Alex Morgan", key="reg_name_input")
+            reg_email = st.text_input("Gmail or Email ID", placeholder="e.g. alex@example.com", key="reg_email_input")
             reg_pass1 = st.text_input("Choose Password", type="password", key="reg_pass1_input", help="Minimum 6 characters")
             reg_pass2 = st.text_input("Confirm Password", type="password", key="reg_pass2_input")
 
@@ -2020,9 +2062,9 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
             st.error(st.session_state.firebase_auth_error)
             st.session_state.firebase_auth_error = ''
 
-        if firebase_auth.is_firebase_configured():
+        if firebase_auth.is_firebase_configured() and is_oauth_redirect_reachable():
             meta = firebase_auth.FIREBASE_PROVIDERS["google"]
-            auth_url = f"{PUBLIC_API_URL}/auth/google?next={urllib.parse.quote(PUBLIC_UI_URL, safe='')}"
+            auth_url = f"{PUBLIC_API_URL}/auth/google?next={urllib.parse.quote(get_effective_ui_url(), safe='')}"
             st.markdown(
                 f'<a href="{html.escape(auth_url)}" target="_self" style="'
                 'display: flex; align-items: center; justify-content: center; gap: 10px;'
@@ -2709,7 +2751,7 @@ elif st.session_state.current_page == 'about':
         1. **Multi-Field TF-IDF + 256-dim LSA Semantic Embeddings** for synonym-aware similarity and conceptual search.
         2. **Watch-Next Related Graph** boosting authentic speaker and talk sequence continuity.
         3. **Collaborative Filtering (`TruncatedSVD`) + Live Online User Taste Re-Ranking** tuned by saved talks, 1–5★ ratings, and watched/hidden feedback.
-        4. **Single-URL Experience (`{PUBLIC_UI_URL}`)** with embedded talk playback, interactive **Plotly** analytics, Mood & Goal search, Light/Dark modes, and a 2D Semantic Neighborhood Map.
+        4. **Single-URL Experience (`{get_effective_ui_url()}`)** with embedded talk playback, interactive **Plotly** analytics, Mood & Goal search, Light/Dark modes, and a 2D Semantic Neighborhood Map.
         """)
         st.code("""
   [ Curated Catalog (7,886+ Talks & Incremental Updates) ]
