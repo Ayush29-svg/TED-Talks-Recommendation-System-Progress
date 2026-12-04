@@ -28,8 +28,10 @@ setattr(current_module, 'HybridRecommender', HybridRecommender)
 
 class ModelUnpickler(pickle.Unpickler):
     def find_class(self, module, name):
-        if module == '__main__':
-            module = 'recommendation_engine'
+        if module in ('__main__', 'recommendation_engine'):
+            module = 'src.recommendation_engine'
+        elif module == 'search_engine':
+            module = 'src.search_engine'
         return super().find_class(module, name)
 
 @pytest.fixture(scope="session")

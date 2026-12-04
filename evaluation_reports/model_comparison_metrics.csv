@@ -1,13 +1,13 @@
 Model,K,Precision@K,Recall@K,MAP@K,NDCG@K
-Content-Based,5,0.0026,0.0031,0.0028,0.0043
-Content-Based,10,0.0026,0.007,0.0032,0.0061
-Content-Based,15,0.0032,0.0131,0.0037,0.0086
-Content-Based,20,0.0034,0.0166,0.004,0.0099
-Collaborative Filtering,5,0.1344,0.1286,0.121,0.2075
-Collaborative Filtering,10,0.0868,0.1698,0.1077,0.2073
-Collaborative Filtering,15,0.0686,0.2001,0.1118,0.2186
-Collaborative Filtering,20,0.0562,0.2196,0.114,0.2263
-Hybrid Engine,5,0.0075,0.0078,0.0062,0.0109
-Hybrid Engine,10,0.0057,0.0124,0.0059,0.012
-Hybrid Engine,15,0.0053,0.0176,0.0063,0.0143
-Hybrid Engine,20,0.005,0.0215,0.0065,0.0157
+Content-Based,5,0.0021,0.0022,0.0011,0.0023
+Content-Based,10,0.0015,0.0034,0.001,0.0026
+Content-Based,15,0.002,0.0055,0.0012,0.0038
+Content-Based,20,0.0019,0.0072,0.0013,0.0042
+Collaborative Filtering,5,0.1079,0.0862,0.0914,0.1606
+Collaborative Filtering,10,0.07,0.1112,0.0721,0.1509
+Collaborative Filtering,15,0.0552,0.1305,0.0726,0.1564
+Collaborative Filtering,20,0.046,0.1462,0.074,0.1628
+Hybrid Engine,5,0.0026,0.0023,0.0012,0.0024
+Hybrid Engine,10,0.0019,0.0039,0.0011,0.003
+Hybrid Engine,15,0.0024,0.0062,0.0013,0.0043
+Hybrid Engine,20,0.0026,0.0087,0.0015,0.005

@@ -1,11 +1,15 @@
 """
 TalkWise: Personalized TED Talks Recommendation System
-Modern Full-Stack Application featuring TalkWise UI, Semantic Vector Search,
-Firebase Authentication (Email/Password, Google Sign-In, Password Reset),
-Interactive Talk Preview Dialogs, User Profile Page, and YouTube-Style Filters.
+Full-Stack AI Application featuring:
+- 7,886+ TED & TEDx Talks (Archive + tedx_dataset 2025 + Live TED RSS Feed)
+- Dual TF-IDF + 256-dim LSA Semantic Search & Mood/Goal Recommender
+- Explainable Hybrid Recommendations + Live Online Taste Re-Ranking
+- Firebase Authentication (Email/Password, Google Sign-In, Password Reset)
+- Live Interactive Plotly Analytics, Inline Video Embed, Animations & Gradio AI Lab Integration
 Author: Ayush Gupta
 """
 import os
+import re
 import sys
 import ast
 import html
@@ -14,6 +18,8 @@ import urllib.parse
 import requests
 import pandas as pd
 import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 # Configure page metadata and layout
@@ -25,19 +31,30 @@ st.set_page_config(
 )
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.append(os.path.join(BASE_DIR, 'src'))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+SRC_DIR = os.path.join(BASE_DIR, 'src')
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
 
 API_BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000")
 PUBLIC_API_URL = os.environ.get("PUBLIC_API_URL", "http://localhost:8000")
 PUBLIC_UI_URL = os.environ.get("PUBLIC_UI_URL", "http://localhost:8501")
+GRADIO_STUDIO_URL = os.environ.get("GRADIO_STUDIO_URL", f"{PUBLIC_API_URL}/gradio")
 
 # Import system modules
-import recommendation_engine
-from recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
-import search_engine
-from search_engine import SemanticSearchEngine, load_search_engine
-import auth_manager
-import firebase_auth
+try:
+    from src import auth_manager, firebase_auth, live_updater, recommendation_engine, search_engine
+    from src.recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
+    from src.search_engine import SemanticSearchEngine, load_search_engine
+except ImportError:
+    import auth_manager
+    import firebase_auth
+    import live_updater
+    import recommendation_engine
+    import search_engine
+    from recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
+    from search_engine import SemanticSearchEngine, load_search_engine
 
 
 @st.cache_resource(show_spinner=False)
@@ -60,8 +77,10 @@ setattr(current_module, 'HybridRecommender', HybridRecommender)
 
 class ModelUnpickler(pickle.Unpickler):
     def find_class(self, module, name):
-        if module == '__main__':
-            module = 'recommendation_engine'
+        if module in ('__main__', 'recommendation_engine'):
+            module = 'src.recommendation_engine'
+        elif module == 'search_engine':
+            module = 'src.search_engine'
         return super().find_class(module, name)
 
 
@@ -70,29 +89,11 @@ def clean_display_text(text: str) -> str:
     if not isinstance(text, str):
         return ""
     replacements = {
-        'äóî': '—',
-        'äó_': "'",
-        'äóì': '"',
-        'äó\x9d': '"',
-        'äó¢': '•',
-        'äóñ': '–',
-        'äóè': '...',
-        'í©': 'é',
-        'í¨': 'è',
-        'í±': 'ñ',
-        'í³': 'ó',
-        'í¡': 'á',
-        'í\xad': 'í',
-        'íº': 'ú',
-        'Brení©': 'Brené',
-        'â€œ': '"',
-        'â€\x9d': '"',
-        'â€™': "'",
-        'â€˜': "'",
-        'â€”': '—',
-        'â€“': '–',
-        'â€¦': '...',
-        'Â': '',
+        'äóî': '—', 'äó_': "'", 'äóì': '"', 'äó\x9d': '"', 'äó¢': '•',
+        'äóñ': '–', 'äóè': '...', 'í©': 'é', 'í¨': 'è', 'í±': 'ñ',
+        'í³': 'ó', 'í¡': 'á', 'í\xad': 'í', 'íº': 'ú', 'Brení©': 'Brené',
+        'â€œ': '"', 'â€\x9d': '"', 'â€™': "'", 'â€˜': "'", 'â€”': '—',
+        'â€“': '–', 'â€¦': '...', 'Â': '',
     }
     for bad, good in replacements.items():
         text = text.replace(bad, good)
@@ -101,84 +102,124 @@ def clean_display_text(text: str) -> str:
 
 @st.cache_resource(show_spinner=False)
 def load_assets():
-    """Load cleaned dataset, recommendation models, and semantic search engine."""
+    """Load merged catalog, ratings matrix, recommendation models, and semantic search engine."""
     data_path = os.path.join(BASE_DIR, 'data', 'processed', 'ted_talks_cleaned.csv')
+    ratings_path = os.path.join(BASE_DIR, 'data', 'processed', 'talk_ratings_matrix.csv')
     models_path = os.path.join(BASE_DIR, 'models', 'recommendation_models.pkl')
 
-    df_talks = pd.read_csv(data_path)
+    df_talks = pd.read_csv(data_path, low_memory=False)
     for col in ['title', 'main_speaker', 'speaker_occupation', 'description', 'event']:
         if col in df_talks.columns:
             df_talks[col] = df_talks[col].fillna('').astype(str).apply(clean_display_text)
 
+    if os.path.exists(ratings_path):
+        df_ratings = pd.read_csv(ratings_path)
+    else:
+        df_ratings = pd.DataFrame()
+
     with open(models_path, 'rb') as f:
         saved_models = ModelUnpickler(f).load()
 
-    s_engine = load_search_engine()
-    return df_talks, saved_models, s_engine
+    search_path = os.path.join(BASE_DIR, 'models', 'search_model.pkl')
+    if os.path.exists(search_path):
+        with open(search_path, 'rb') as sf:
+            s_engine = ModelUnpickler(sf).load()
+    else:
+        s_engine = load_search_engine()
+
+    return df_talks, df_ratings, saved_models, s_engine
 
 
-df_talks, models_bundle, semantic_engine = load_assets()
+df_talks, df_ratings_matrix, models_bundle, semantic_engine = load_assets()
+if 'live_df_override' in st.session_state and st.session_state.live_df_override is not None:
+    df_talks = st.session_state.live_df_override
+
 content_model = models_bundle['content_model']
 cf_model = models_bundle['cf_model']
 hybrid_model = models_bundle['hybrid_model']
 metrics = models_bundle.get('evaluation_metrics', {})
 
 TALK_LOOKUP = df_talks.set_index('talk_id').to_dict(orient='index')
+RATINGS_LOOKUP = (
+    df_ratings_matrix.set_index('talk_id').to_dict(orient='index')
+    if not df_ratings_matrix.empty and 'talk_id' in df_ratings_matrix.columns
+    else {}
+)
 
-# Curated high-resolution imagery mapped to categories
-CATEGORY_IMAGES = {
-    'Technology': 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=600&auto=format&fit=crop&q=80',
-    'Science': 'https://images.unsplash.com/photo-1507668077129-56e32842fceb?w=600&auto=format&fit=crop&q=80',
-    'Design': 'https://images.unsplash.com/photo-1507238691740-187a5b1d37b8?w=600&auto=format&fit=crop&q=80',
-    'Business': 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=600&auto=format&fit=crop&q=80',
-    'Culture': 'https://images.unsplash.com/photo-1460518451285-97b6aa326961?w=600&auto=format&fit=crop&q=80',
-    'Global Issues': 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600&auto=format&fit=crop&q=80',
-    'Health': 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=600&auto=format&fit=crop&q=80',
-    'Innovation': 'https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600&auto=format&fit=crop&q=80',
-    'Education': 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=600&auto=format&fit=crop&q=80',
-    'Psychology': 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?w=600&auto=format&fit=crop&q=80',
-    'Art': 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=600&auto=format&fit=crop&q=80',
-    'Environment': 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=600&auto=format&fit=crop&q=80',
-    'Creativity': 'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?w=600&auto=format&fit=crop&q=80',
-    'Default': 'https://images.unsplash.com/photo-1475721027785-f74eccf877e2?w=600&auto=format&fit=crop&q=80'
+# Multi-photo curated pools per category for visual variety when no official TED thumbnail is indexed
+CATEGORY_IMAGE_POOLS = {
+    'Technology': [
+        'https://images.unsplash.com/photo-1518770660439-4636190af475?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1550751827-4bd374c3f58b?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1531297484001-80022131f5a1?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Science': [
+        'https://images.unsplash.com/photo-1507668077129-56e32842fceb?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1532187863486-abf9dbad1b69?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Design': [
+        'https://images.unsplash.com/photo-1507238691740-187a5b1d37b8?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1558655146-9f40138edfeb?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1503387762-592deb58ef4e?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Business': [
+        'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1556761175-5973dc0f32e7?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Culture': [
+        'https://images.unsplash.com/photo-1460518451285-97b6aa326961?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1511632765486-a01980e01a18?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Global Issues': [
+        'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1526778548025-fa2f459cd5c1?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1469571486292-0ba58a3f068b?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Health': [
+        'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Innovation': [
+        'https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1519389950473-47ba0277781c?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Education': [
+        'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1503676260728-1c00da094a0b?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Psychology': [
+        'https://images.unsplash.com/photo-1506126613408-eca07ce68773?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1499209974431-9dddcece7f88?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Art': [
+        'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1513364776144-60967b0f800f?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1460661419201-fd4cecdf8a8b?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Environment': [
+        'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1501854140801-50d01698950b?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Creativity': [
+        'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1499750310107-5fef28a66643?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1501504905252-473c47e087f8?w=600&auto=format&fit=crop&q=80',
+    ],
+    'Default': [
+        'https://images.unsplash.com/photo-1475721027785-f74eccf877e2?w=600&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=600&auto=format&fit=crop&q=80',
+    ],
 }
-
-TOPIC_CATEGORIES = [
-    'All Topics',
-    'Technology',
-    'Science',
-    'Design',
-    'Business',
-    'Culture',
-    'Global Issues',
-    'Health',
-    'Innovation',
-    'Education',
-    'Psychology',
-    'Art',
-    'Environment',
-    'Creativity'
-]
-
-TOPIC_ICONS = {
-    'Technology': '💻', 'Science': '🧬', 'Design': '🎨', 'Business': '📈',
-    'Culture': '🌍', 'Global Issues': '🌐', 'Health': '🩺', 'Innovation': '💡',
-    'Education': '📚', 'Psychology': '🧠', 'Art': '🎭', 'Environment': '🌿',
-    'Creativity': '✨'
-}
-
-
-def get_primary_category(tags_str: str) -> str:
-    """Extract primary topic category from tags string."""
-    if not isinstance(tags_str, str):
-        return 'Technology'
-    tags_lower = tags_str.lower()
-    for cat in TOPIC_CATEGORIES[1:]:
-        keyword = 'global' if cat == 'Global Issues' else cat.lower()
-        if keyword in tags_lower:
-            return cat
-    return 'Innovation'
-
 
 CATEGORY_GRADIENTS = {
     'Technology': 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)',
@@ -197,16 +238,57 @@ CATEGORY_GRADIENTS = {
     'Default': 'linear-gradient(135deg, #0f172a 0%, #e62b1e 100%)',
 }
 
+TOPIC_CATEGORIES = [
+    'All Topics', 'Technology', 'Science', 'Design', 'Business', 'Culture',
+    'Global Issues', 'Health', 'Innovation', 'Education', 'Psychology',
+    'Art', 'Environment', 'Creativity'
+]
 
-def get_card_thumbnail(category: str, talk_id: int) -> str:
-    """Return high-res cached image URL for talk card category."""
-    return CATEGORY_IMAGES.get(category, CATEGORY_IMAGES['Default'])
+TOPIC_ICONS = {
+    'Technology': '💻', 'Science': '🧬', 'Design': '🎨', 'Business': '📈',
+    'Culture': '🌍', 'Global Issues': '🌐', 'Health': '🩺', 'Innovation': '💡',
+    'Education': '📚', 'Psychology': '🧠', 'Art': '🎭', 'Environment': '🌿',
+    'Creativity': '✨'
+}
+
+
+def get_primary_category(tags_str: str) -> str:
+    if not isinstance(tags_str, str):
+        return 'Technology'
+    tags_lower = tags_str.lower()
+    for cat in TOPIC_CATEGORIES[1:]:
+        keyword = 'global' if cat == 'Global Issues' else cat.lower()
+        if keyword in tags_lower:
+            return cat
+    return 'Innovation'
+
+
+def get_card_thumbnail(category: str, talk_id: int, explicit_url: str = "") -> str:
+    """Prefer real official TED thumbnail URL if indexed, else rotate cleanly across category photo pool."""
+    if isinstance(explicit_url, str) and explicit_url.startswith("http"):
+        return explicit_url.strip()
+    row_meta = TALK_LOOKUP.get(int(talk_id), {})
+    row_thumb = str(row_meta.get('thumbnail_url') or '').strip()
+    if row_thumb.startswith("http"):
+        return row_thumb
+    pool = CATEGORY_IMAGE_POOLS.get(category, CATEGORY_IMAGE_POOLS['Default'])
+    return pool[int(talk_id) % len(pool)]
+
+
+def get_embed_url(talk_url: str) -> Optional[str]:
+    """Derive official TED embed player URL when a canonical ted.com/talks/<slug> URL exists."""
+    if not isinstance(talk_url, str) or "ted.com/talks/" not in talk_url:
+        return None
+    clean = talk_url.split("?")[0].rstrip("/")
+    slug = clean.split("/talks/")[-1].strip()
+    if not slug:
+        return None
+    return f"https://embed.ted.com/talks/{slug}"
 
 
 def format_compact_views(views_val: Any) -> str:
-    """Format large view counts cleanly for cards while retaining exact counts in dialogs."""
     try:
-        n = int(views_val)
+        n = int(float(views_val))
     except (ValueError, TypeError):
         return "0"
     if n >= 1_000_000:
@@ -217,7 +299,6 @@ def format_compact_views(views_val: Any) -> str:
 
 
 def parse_tags_list(talk: dict) -> list:
-    """Extract clean readable tag names for a talk record."""
     raw = talk.get('tags_list')
     if isinstance(raw, list):
         return [str(t).strip() for t in raw if str(t).strip()]
@@ -241,9 +322,13 @@ def render_card_html(
     badge_color: str = "",
     extra_meta_html: str = "",
     matched_quote_html: str = "",
-    sentiment_pill: str = ""
+    sentiment_pill: str = "",
+    why_html: str = "",
+    match_pct: Optional[int] = None,
+    anim_delay_ms: int = 0,
+    is_watched: bool = False,
 ) -> str:
-    """Render a clean HTML card with zero leading indentation to prevent markdown code-block bugs."""
+    """Render a compact animated HTML talk card with zero leading whitespace."""
     speaker = html.escape(clean_display_text(str(talk.get('main_speaker', ''))))
     occupation = html.escape(clean_display_text(str(talk.get('speaker_occupation', ''))))
     title = html.escape(clean_display_text(str(talk.get('title', ''))))
@@ -252,28 +337,38 @@ def render_card_html(
 
     views_compact = format_compact_views(talk.get('views', 0))
     year_val = talk.get('film_year')
-    year_span = f" &bull; {int(year_val)}" if pd.notna(year_val) and str(year_val).strip() else ""
+    year_span = f" &bull; {int(float(year_val))}" if pd.notna(year_val) and str(year_val).strip() else ""
 
     tag_badge = html.escape(badge_text if badge_text else category)
     badge_style = f' style="background: {badge_color};"' if badge_color else ''
-    occ_span = f" &bull; {occupation}" if occupation else ""
+    occ_span = f" &bull; {occupation}" if occupation and occupation != "TED Speaker" else ""
     sentiment_html = f'<span class="sentiment-chip">{html.escape(sentiment_pill)}</span>' if sentiment_pill else ''
+    watched_badge = '<span class="watched-badge">✓ Watched</span>' if is_watched else ''
+    live_badge = '<span class="live-badge">LIVE</span>' if str(talk.get('source', '')).startswith('live') else ''
+
+    progress_html = ""
+    if match_pct is not None:
+        clamped = max(10, min(99, int(match_pct)))
+        progress_html = f'<div class="match-progress-track"><div class="match-progress-fill" style="width:{clamped}%;"></div></div>'
 
     bg_grad = CATEGORY_GRADIENTS.get(category, CATEGORY_GRADIENTS['Default'])
 
-    card_html = (
-        f'<div class="talk-card-wrapper">'
+    return (
+        f'<div class="talk-card-wrapper" style="animation-delay: {anim_delay_ms}ms;">'
         f'<div class="thumbnail-box" style="background: {bg_grad};">'
-        f'<img class="thumbnail-img" src="{thumb_url}" alt="" onerror="this.style.display=\'none\'" />'
+        f'<img class="thumbnail-img" src="{html.escape(thumb_url)}" alt="" onerror="this.style.display=\'none\'" />'
         f'<div class="tag-badge"{badge_style}>{tag_badge}</div>'
+        f'{live_badge}{watched_badge}'
         f'<div class="duration-badge">⏱ {duration_str}</div>'
         f'</div>'
+        f'{progress_html}'
         f'<div class="card-body">'
         f'<div class="speaker-row">'
         f'<span class="speaker-label">{speaker}{occ_span}</span>'
         f'{sentiment_html}'
         f'</div>'
         f'<div class="talk-headline" title="{title}">{title}</div>'
+        f'{why_html}'
         f'{matched_quote_html}'
         f'<div class="description-snip">{desc}</div>'
         f'{extra_meta_html}'
@@ -284,10 +379,9 @@ def render_card_html(
         f'</div>'
         f'</div>'
     )
-    return card_html
 
 
-# Initialize session state variables
+# Session state defaults
 defaults = {
     'authenticated': False,
     'is_guest': False,
@@ -304,15 +398,22 @@ defaults = {
     'browse_cat_pills': 'All Topics',
     'search_query': '',
     'browse_search_input': '',
+    'speaker_filter': '',
     'sort_by': 'Most Viewed',
     'browse_sort_select': 'Most Viewed',
     'browse_duration': 'Any Duration',
     'browse_dur_select': 'Any Duration',
     'page_number': 1,
     'favorites': [],
+    'watched_talks': [],
+    'dismissed_talks': [],
+    'user_ratings': {},
     'watch_history': [],
     'seed_talk_id': 1001,
-    'for_you_mode': '🎯 Tailored to Your Interests',
+    'for_you_mode': '🎯 Tailored For You',
+    'mood_prompt': 'Give me an inspiring talk about creativity and overcoming fear',
+    'live_sync_status': '',
+    'live_df_override': None,
     'oauth_stage': None,
 }
 for k, v in defaults.items():
@@ -321,7 +422,6 @@ for k, v in defaults.items():
 
 
 def format_api_error(data: Any, fallback: str = "Request failed.") -> str:
-    """Convert FastAPI/Pydantic error responses into a clean human-readable message."""
     if not isinstance(data, dict):
         return fallback
     detail = data.get("detail")
@@ -333,8 +433,7 @@ def format_api_error(data: Any, fallback: str = "Request failed.") -> str:
             if isinstance(item, dict):
                 loc = [str(x) for x in item.get("loc", []) if x not in ("body", "query")]
                 field_label = loc[-1].replace("_", " ").capitalize() if loc else "Field"
-                msg = str(item.get("msg", "Invalid value"))
-                parts.append(f"{field_label}: {msg}")
+                parts.append(f"{field_label}: {item.get('msg', 'Invalid value')}")
             else:
                 parts.append(str(item))
         return " | ".join(parts)
@@ -342,7 +441,6 @@ def format_api_error(data: Any, fallback: str = "Request failed.") -> str:
 
 
 def apply_authenticated_user(user_record: dict, default_provider: str = "Email & Password", next_page: str = "browse", is_guest: bool = False):
-    """Populate Streamlit session state from an authenticated user record."""
     st.session_state.authenticated = True
     st.session_state.is_guest = is_guest
     st.session_state.user_name = user_record.get('name', 'TalkWise User')
@@ -359,7 +457,6 @@ def apply_authenticated_user(user_record: dict, default_provider: str = "Email &
 
 
 def toggle_favorite_state(tid: int):
-    """Toggle a talk ID in session state favorites and persist to auth store if signed in."""
     if tid in st.session_state.favorites:
         st.session_state.favorites = [x for x in st.session_state.favorites if x != tid]
         msg = "Removed from Saved Talks"
@@ -371,8 +468,22 @@ def toggle_favorite_state(tid: int):
     st.toast(msg)
 
 
+def toggle_watched_state(tid: int):
+    if tid in st.session_state.watched_talks:
+        st.session_state.watched_talks = [x for x in st.session_state.watched_talks if x != tid]
+        st.toast("Unmarked as watched")
+    else:
+        st.session_state.watched_talks = st.session_state.watched_talks + [tid]
+        st.toast("Marked as Watched ✓ (recommendations tuned!)")
+
+
+def dismiss_talk_state(tid: int):
+    if tid not in st.session_state.dismissed_talks:
+        st.session_state.dismissed_talks = st.session_state.dismissed_talks + [tid]
+    st.toast("Hidden from your feed")
+
+
 def record_viewed_talk(tid: int):
-    """Track talk previewed in Details modal inside session and persisted history."""
     hist = [x for x in st.session_state.watch_history if x != tid]
     hist.insert(0, tid)
     st.session_state.watch_history = hist[:30]
@@ -381,9 +492,9 @@ def record_viewed_talk(tid: int):
 
 
 def reset_browse_filters():
-    """Reset search query, topic pills, duration, sort order, and page number."""
     st.session_state.search_query = ''
     st.session_state.browse_search_input = ''
+    st.session_state.speaker_filter = ''
     st.session_state.selected_category = 'All Topics'
     st.session_state.browse_cat_pills = 'All Topics'
     st.session_state.browse_duration = 'Any Duration'
@@ -394,16 +505,15 @@ def reset_browse_filters():
 
 
 def apply_quick_search_cb(query_text: str):
-    """Callback to populate search box and sort by relevance cleanly before widgets render."""
     st.session_state.search_query = query_text
     st.session_state.browse_search_input = query_text
+    st.session_state.speaker_filter = ''
     st.session_state.sort_by = 'Most Relevant'
     st.session_state.browse_sort_select = 'Most Relevant'
     st.session_state.page_number = 1
 
 
 def apply_duration_filter(df: pd.DataFrame, duration_choice: str) -> pd.DataFrame:
-    """Filter talks DataFrame by duration bucket."""
     if df.empty or 'duration_minutes' not in df.columns:
         return df
     if duration_choice == "Short (< 10 min)":
@@ -416,7 +526,6 @@ def apply_duration_filter(df: pd.DataFrame, duration_choice: str) -> pd.DataFram
 
 
 def apply_sort_order(df: pd.DataFrame, sort_choice: str, default_score_col: str = "views") -> pd.DataFrame:
-    """Sort talks DataFrame consistently across Browse and Semantic Search."""
     if df.empty:
         return df
     if sort_choice == "Most Viewed" and 'views' in df.columns:
@@ -435,58 +544,90 @@ def apply_sort_order(df: pd.DataFrame, sort_choice: str, default_score_col: str 
     return df
 
 
-def get_interest_based_recommendations(interests: list, favorites: list, top_n: int = 36) -> pd.DataFrame:
-    """Build a personalized feed from user's selected interests and favorite talks."""
-    df_pool = df_talks.copy()
-    interest_terms = [
-        'global' if cat == 'Global Issues' else cat.lower()
-        for cat in (interests or ['Technology', 'Science'])
-    ]
+def get_live_personalized_recommendations(
+    interests: list,
+    favorites: list,
+    watched: list,
+    dismissed: list,
+    user_ratings: dict,
+    top_n: int = 45,
+) -> pd.DataFrame:
+    """Compute true live online personalized recommendations from user interests, favorites, and 5-star ratings."""
+    highly_rated = [int(tid) for tid, stars in user_ratings.items() if int(stars) >= 4]
+    liked_ids = list(dict.fromkeys([int(x) for x in favorites] + highly_rated))
+    disliked_ids = list(dict.fromkeys([int(x) for x in dismissed] + [int(x) for x in watched]))
 
-    # Score by how many user interests match the talk tags
-    def count_interest_hits(tags: str) -> int:
-        if not isinstance(tags, str):
-            return 0
-        t_low = tags.lower()
-        return sum(1 for term in interest_terms if term in t_low)
+    profile_recs = content_model.recommend_for_profile(
+        liked_ids=liked_ids,
+        disliked_ids=disliked_ids,
+        interest_terms=interests or ['Technology', 'Science'],
+        top_n=top_n,
+    )
+    if profile_recs.empty:
+        return pd.DataFrame()
 
-    df_pool['interest_hits'] = df_pool['tags_string'].apply(count_interest_hits)
+    merged = pd.merge(
+        profile_recs,
+        df_talks[['talk_id', 'description', 'url', 'thumbnail_url', 'duration_minutes', 'views', 'tags_string', 'dominant_sentiment', 'published_date', 'film_year', 'source']],
+        on='talk_id',
+        how='left',
+        suffixes=('', '_full'),
+    )
+    if 'tags_string_full' in merged.columns:
+        merged['tags_string'] = merged['tags_string'].fillna(merged['tags_string_full'])
 
-    # Boost talks content-similar to the user's favorited talks
-    sim_boost = pd.Series(0.0, index=df_pool['talk_id'].values, dtype=float)
-    valid_favs = [int(fid) for fid in favorites if int(fid) in content_model.talk_id_to_idx]
-    for fid in valid_favs[:5]:
-        recs = content_model.recommend_by_talk_id(fid, top_n=25)
-        for _, r in recs.iterrows():
-            tid = int(r['talk_id'])
-            sim_boost[tid] = max(sim_boost.get(tid, 0.0), float(r['similarity_score']))
+    merged['cf_predicted_rating'] = merged['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+    max_views = max(1, int(df_talks['views'].max()))
+    pop_norm = np.log1p(merged['views'].fillna(10000).astype(float)) / np.log1p(max_views)
+    merged['hybrid_score'] = (0.72 * merged['similarity_score'] + 0.18 * ((merged['cf_predicted_rating'] - 1.0) / 4.0) + 0.10 * pop_norm).clip(0.05, 0.99)
 
-    df_pool['similarity_score'] = df_pool['talk_id'].map(sim_boost).fillna(0.0)
-    max_views = max(1, int(df_pool['views'].max()))
-    df_pool['pop_norm'] = np.log1p(df_pool['views']) / np.log1p(max_views)
-    df_pool['cf_predicted_rating'] = df_pool['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+    int_terms = [c.lower() for c in (interests or [])]
 
-    # Blend interest match + similarity to saved talks + popularity
-    max_hits = max(1, len(interest_terms))
-    df_pool['hybrid_score'] = (
-        0.50 * (df_pool['interest_hits'] / max_hits)
-        + 0.30 * df_pool['similarity_score']
-        + 0.20 * df_pool['pop_norm']
-    ).clip(0.0, 0.99)
+    def build_why(row):
+        tags_l = str(row.get('tags_string', '')).lower()
+        hits = [c for c in (interests or []) if ('global' if c == 'Global Issues' else c.lower()) in tags_l]
+        if liked_ids and float(row.get('similarity_score', 0)) > 0.20:
+            if hits:
+                return f"Matches saved tastes & {', '.join(hits[:2])}"
+            return "Similar to your saved & top-rated talks"
+        if hits:
+            return f"Matches your interest in {', '.join(hits[:2])}"
+        return "High semantic & popularity fit"
 
-    # Exclude already-favorited talks so discovery stays fresh
-    if valid_favs:
-        df_pool = df_pool[~df_pool['talk_id'].isin(valid_favs)]
+    merged['why_recommended'] = merged.apply(build_why, axis=1)
+    return merged.sort_values(by='hybrid_score', ascending=False)
 
-    matched = df_pool[df_pool['interest_hits'] > 0]
-    if len(matched) < top_n:
-        matched = df_pool
-    return matched.sort_values(by=['hybrid_score', 'views'], ascending=[False, False]).head(top_n)
+
+def _truncate_words(text: str, max_len: int = 56) -> str:
+    """Truncate text cleanly on a word boundary without leaving dangling quotes."""
+    clean = str(text or "").strip().strip('"').strip("'")
+    if len(clean) <= max_len:
+        return clean
+    cut = clean[:max_len].rsplit(" ", 1)[0].rstrip(",.;:")
+    return (cut or clean[:max_len]) + "..."
+
+
+def sync_live_ted_catalog_action():
+    """Fetch brand-new TED talks from RSS and hot-update in-memory catalog & models."""
+    global df_talks, TALK_LOOKUP
+    with st.spinner("Syncing latest TED.com talks from live RSS feed..."):
+        updated_df, new_df = live_updater.sync_live_ted_talks(df_talks, max_new_oembed=15)
+        if not new_df.empty:
+            st.session_state.live_df_override = updated_df
+            content_model.add_live_talks(new_df)
+            semantic_engine.add_live_talks(new_df)
+            csv_path = os.path.join(BASE_DIR, 'data', 'processed', 'ted_talks_cleaned.csv')
+            updated_df.to_csv(csv_path, index=False)
+            st.session_state.live_sync_status = f"Synced {len(new_df)} brand-new live TED talks! Catalog now has {len(updated_df):,} talks."
+            st.toast(f"Added {len(new_df)} new live TED talks!")
+        else:
+            st.session_state.live_sync_status = f"Catalog is completely up to date with TED.com ({len(updated_df):,} talks indexed)."
+            st.toast("Catalog is already up to date!")
 
 
 @st.dialog("Talk Details", width="large")
 def show_talk_details_dialog(talk_id: int):
-    """Display full talk metadata, quote, tags, and quick actions in a modal dialog."""
+    """Display full talk details, inline TED video player, live Plotly sentiment chart, and quick actions."""
     talk = TALK_LOOKUP.get(int(talk_id))
     if not talk:
         st.error("Talk details could not be found.")
@@ -494,7 +635,7 @@ def show_talk_details_dialog(talk_id: int):
 
     record_viewed_talk(int(talk_id))
     category = get_primary_category(talk.get('tags_string', ''))
-    thumb_url = get_card_thumbnail(category, int(talk_id))
+    thumb_url = get_card_thumbnail(category, int(talk_id), str(talk.get('thumbnail_url', '')))
     title = clean_display_text(str(talk.get('title', '')))
     speaker = clean_display_text(str(talk.get('main_speaker', '')))
     occ = clean_display_text(str(talk.get('speaker_occupation', '')))
@@ -502,53 +643,53 @@ def show_talk_details_dialog(talk_id: int):
     event = clean_display_text(str(talk.get('event', 'TED')))
     sentiment = str(talk.get('dominant_sentiment', 'Inspiring'))
     url = str(talk.get('url', 'https://www.ted.com')).strip()
+    embed_url = get_embed_url(url)
 
     top_img_col, top_info_col = st.columns([1.0, 1.55], gap="medium")
     with top_img_col:
         st.markdown(
-            f'<div style="border-radius: 12px; overflow: hidden; box-shadow: 0 4px 14px rgba(15,23,42,0.12);">'
-            f'<img src="{thumb_url}" style="width: 100%; height: 180px; object-fit: cover; display: block;" alt="Talk preview" />'
+            f'<div style="border-radius: 12px; overflow: hidden; box-shadow: 0 4px 14px rgba(15,23,42,0.12); background:{CATEGORY_GRADIENTS.get(category, CATEGORY_GRADIENTS["Default"])};">'
+            f'<img src="{html.escape(thumb_url)}" style="width: 100%; height: 180px; object-fit: cover; display: block;" alt="" onerror="this.style.display=\'none\'" />'
             f'</div>',
             unsafe_allow_html=True,
         )
     with top_info_col:
         st.markdown(
             f'<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">'
-            f'<span style="background:#0f172a; color:#fff; padding:3px 10px; border-radius:999px; font-size:0.75rem; font-weight:700;">{html.escape(category.upper())}</span>'
-            f'<span style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; padding:3px 10px; border-radius:999px; font-size:0.75rem; font-weight:700;">✨ {html.escape(sentiment)}</span>'
-            f'<span style="background:#f1f5f9; color:#334155; padding:3px 10px; border-radius:999px; font-size:0.75rem; font-weight:600;">{html.escape(event)}</span>'
+            f'<span style="background:#0f172a; color:#fff; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:700;">{html.escape(category.upper())}</span>'
+            f'<span style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:700;">✨ {html.escape(sentiment)}</span>'
+            f'<span style="background:#f1f5f9; color:#334155; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:600;">{html.escape(event)}</span>'
             f'</div>',
             unsafe_allow_html=True,
         )
         st.markdown(f"### {title}")
-        speaker_line = f"**{speaker}**" + (f" · *{occ}*" if occ else "")
+        speaker_line = f"**{speaker}**" + (f" · *{occ}*" if occ and occ != "TED Speaker" else "")
         st.markdown(speaker_line)
 
         year_val = talk.get('film_year')
-        year_str = str(int(year_val)) if pd.notna(year_val) else "—"
+        year_str = str(int(float(year_val))) if pd.notna(year_val) else "—"
         langs_val = talk.get('languages')
-        langs_str = str(int(langs_val)) if pd.notna(langs_val) else "—"
-        dur_str = f"{int(talk.get('duration_minutes', 0))} min"
+        langs_str = str(int(float(langs_val))) if pd.notna(langs_val) else "1"
+        dur_str = f"{int(float(talk.get('duration_minutes', 0)))} min"
         views_str = format_compact_views(talk.get('views', 0))
         st.markdown(
             f'<div style="display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; margin-top:10px;">'
             f'<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">'
-            f'<div style="font-size:0.7rem; color:#64748b; font-weight:600; text-transform:uppercase;">Duration</div>'
-            f'<div style="font-size:0.98rem; font-weight:700; color:#0f172a; margin-top:2px;">{dur_str}</div></div>'
+            f'<div style="font-size:0.68rem; color:#64748b; font-weight:600; text-transform:uppercase;">Duration</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-top:2px;">{dur_str}</div></div>'
             f'<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">'
-            f'<div style="font-size:0.7rem; color:#64748b; font-weight:600; text-transform:uppercase;">Views</div>'
-            f'<div style="font-size:0.98rem; font-weight:700; color:#0f172a; margin-top:2px;">{views_str}</div></div>'
+            f'<div style="font-size:0.68rem; color:#64748b; font-weight:600; text-transform:uppercase;">Views</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-top:2px;">{views_str}</div></div>'
             f'<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">'
-            f'<div style="font-size:0.7rem; color:#64748b; font-weight:600; text-transform:uppercase;">Year</div>'
-            f'<div style="font-size:0.98rem; font-weight:700; color:#0f172a; margin-top:2px;">{year_str}</div></div>'
+            f'<div style="font-size:0.68rem; color:#64748b; font-weight:600; text-transform:uppercase;">Year</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-top:2px;">{year_str}</div></div>'
             f'<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">'
-            f'<div style="font-size:0.7rem; color:#64748b; font-weight:600; text-transform:uppercase;">Languages</div>'
-            f'<div style="font-size:0.98rem; font-weight:700; color:#0f172a; margin-top:2px;">{langs_str}</div></div>'
+            f'<div style="font-size:0.68rem; color:#64748b; font-weight:600; text-transform:uppercase;">Languages</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-top:2px;">{langs_str}</div></div>'
             f'</div>',
             unsafe_allow_html=True,
         )
 
-    # Show representative quote if indexed
     rep_quote = semantic_engine.talk_quotes.get(int(talk_id))
     if rep_quote:
         clean_q = clean_display_text(str(rep_quote))
@@ -559,29 +700,89 @@ def show_talk_details_dialog(talk_id: int):
             unsafe_allow_html=True,
         )
 
-    st.markdown("**About This Talk**")
-    st.write(desc)
+    d_tab1, d_tab2, d_tab3 = st.tabs(["📝 Summary & Tags", "📊 Community Reactions", "▶ Watch Player"])
 
-    tags = parse_tags_list(talk)
-    if tags:
-        tags_html = "".join(
-            f'<span style="display:inline-block; background:#f1f5f9; color:#475569; padding:4px 10px; border-radius:999px; font-size:0.78rem; font-weight:600; margin:0 6px 6px 0;">#{html.escape(t)}</span>'
-            for t in tags[:10]
-        )
-        st.markdown(f'<div style="margin-top:6px; margin-bottom:12px;">{tags_html}</div>', unsafe_allow_html=True)
+    with d_tab1:
+        st.write(desc)
+        tags = parse_tags_list(talk)
+        if tags:
+            tags_html = "".join(
+                f'<span style="display:inline-block; background:#f1f5f9; color:#475569; padding:4px 10px; border-radius:999px; font-size:0.78rem; font-weight:600; margin:0 6px 6px 0;">#{html.escape(t)}</span>'
+                for t in tags[:12]
+            )
+            st.markdown(f'<div style="margin-top:6px;">{tags_html}</div>', unsafe_allow_html=True)
+
+        # Shareable deep-link & user feedback controls
+        st.caption(f"Shareable link: `{PUBLIC_UI_URL}/?talk={int(talk_id)}`")
+        rc1, rc2 = st.columns([2, 1.3], vertical_alignment="center")
+        with rc1:
+            curr_rate = st.session_state.user_ratings.get(int(talk_id), 0)
+            chosen_stars = st.feedback("stars", key=f"star_fb_{talk_id}")
+            if chosen_stars is not None:
+                st.session_state.user_ratings[int(talk_id)] = int(chosen_stars) + 1
+                st.toast(f"Rated {int(chosen_stars) + 1}/5★ — feed personalized!")
+            elif curr_rate > 0:
+                st.caption(f"Your rating: {curr_rate}/5★")
+        with rc2:
+            if st.button(f"🎤 All by {speaker[:16]}", key=f"spk_filter_{talk_id}", use_container_width=True):
+                st.session_state.speaker_filter = speaker
+                st.session_state.current_page = 'browse'
+                st.session_state.page_number = 1
+                st.rerun()
+
+    with d_tab2:
+        row_ratings = RATINGS_LOOKUP.get(int(talk_id))
+        if row_ratings:
+            vote_pairs = [
+                (k, float(v))
+                for k, v in row_ratings.items()
+                if k not in ('talk_id', 'title') and pd.notna(v) and float(v) > 0
+            ]
+            vote_pairs.sort(key=lambda x: x[1], reverse=True)
+            if vote_pairs:
+                top_votes = pd.DataFrame(vote_pairs[:8], columns=['Reaction', 'Votes'])
+                fig_sent = px.bar(
+                    top_votes.iloc[::-1],
+                    x='Votes',
+                    y='Reaction',
+                    orientation='h',
+                    color='Votes',
+                    color_continuous_scale=['#fca5a5', '#e62b1e'],
+                    title="Audience Community Reactions Breakdown",
+                    template="plotly_white",
+                )
+                fig_sent.update_layout(height=270, margin=dict(l=10, r=10, t=38, b=10), coloraxis_showscale=False)
+                st.plotly_chart(fig_sent, use_container_width=True)
+            else:
+                st.info(f"Dominant inferred tone for this talk: **{sentiment}**.")
+        else:
+            st.info(f"Dominant inferred tone for this talk: **{sentiment}**.")
+
+    with d_tab3:
+        if embed_url:
+            st.markdown(
+                f'<iframe src="{html.escape(embed_url)}" width="100%" height="340" frameborder="0" scrolling="no" allowfullscreen style="border-radius:12px;"></iframe>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.info("Inline player unavailable for this short URL. Use the TED.com link below to watch.")
 
     st.markdown("---")
-    d_col1, d_col2, d_col3 = st.columns([1.2, 1, 1.1])
+    d_col1, d_col2, d_col3, d_col4 = st.columns([1.1, 0.9, 0.9, 1.0])
     with d_col1:
-        st.link_button("▶ Watch on TED.com ↗", url, type="primary", use_container_width=True)
+        st.link_button("▶ TED.com ↗", url, type="primary", use_container_width=True)
     with d_col2:
         is_fav = int(talk_id) in st.session_state.favorites
-        fav_txt = "❤️ Remove Saved" if is_fav else "🤍 Save Talk"
-        if st.button(fav_txt, key=f"dialog_fav_{talk_id}", use_container_width=True):
+        if st.button("❤️ Saved" if is_fav else "🤍 Save", key=f"dialog_fav_{talk_id}", use_container_width=True):
             toggle_favorite_state(int(talk_id))
             st.rerun()
     with d_col3:
-        if st.button("✨ Similar Talks", key=f"dialog_sim_{talk_id}", use_container_width=True):
+        is_w = int(talk_id) in st.session_state.watched_talks
+        if st.button("✓ Watched" if is_w else "Mark Watched", key=f"dialog_watch_{talk_id}", use_container_width=True):
+            toggle_watched_state(int(talk_id))
+            st.rerun()
+    with d_col4:
+        if st.button("✦ Similar", key=f"dialog_sim_{talk_id}", use_container_width=True):
             st.session_state.seed_talk_id = int(talk_id)
             st.session_state.for_you_mode = '🔍 Similar to a Selected Talk'
             st.session_state.current_page = 'for_you'
@@ -593,38 +794,46 @@ def render_talk_grid(
     key_prefix: str,
     is_semantic_search: bool = False,
     show_match_badge: bool = False,
-    allow_remove_fav: bool = False
+    allow_remove_fav: bool = False,
+    allow_dismiss: bool = False,
 ):
-    """Render a responsive 3-column grid of talk cards with unified action bars."""
+    """Render a responsive 3-column animated grid of talk cards with unified action bars."""
     grid_rows = [talks_df.iloc[i:i + 3] for i in range(0, len(talks_df), 3)]
+    card_idx_global = 0
     for row_items in grid_rows:
         card_cols = st.columns(3, gap="medium")
         for col_idx, (_, talk) in enumerate(row_items.iterrows()):
             with card_cols[col_idx]:
                 tid = int(talk['talk_id'])
                 category = get_primary_category(talk.get('tags_string', ''))
-                thumb_url = get_card_thumbnail(category, tid)
-                duration_str = f"{int(talk.get('duration_minutes', 0))} min"
+                thumb_url = get_card_thumbnail(category, tid, str(talk.get('thumbnail_url', '')))
+                duration_str = f"{int(float(talk.get('duration_minutes', 0)))} min"
                 is_fav = tid in st.session_state.favorites
+                is_watched = tid in st.session_state.watched_talks
                 sentiment = str(talk.get('dominant_sentiment', '')).strip()
 
                 matched_q_html = ""
                 if is_semantic_search and 'matched_quote' in talk and pd.notna(talk['matched_quote']):
                     raw_quote = clean_display_text(str(talk["matched_quote"]))
-                    if len(raw_quote) > 115:
-                        raw_quote = raw_quote[:112].rstrip() + "..."
-                    clean_quote = html.escape(raw_quote)
-                    matched_q_html = f'<div class="quote-badge-box">💬 {clean_quote}</div>'
+                    if len(raw_quote) > 110:
+                        raw_quote = raw_quote[:107].rstrip() + "..."
+                    matched_q_html = f'<div class="quote-badge-box">💬 {html.escape(raw_quote)}</div>'
 
                 badge_text = ""
                 badge_color = ""
                 extra_meta = ""
+                why_html = ""
+                match_pct = None
                 if show_match_badge:
                     h_score = float(talk.get('hybrid_score', 0.85))
                     sim_score = float(talk.get('similarity_score', 0.0))
                     cf_score = float(talk.get('cf_predicted_rating', 4.2))
-                    badge_text = f"{int(round(h_score * 100))}% Match"
+                    match_pct = int(round(h_score * 100))
+                    badge_text = f"{match_pct}% Match"
                     badge_color = "#e62b1e"
+                    why_txt = str(talk.get('why_recommended') or '').strip()
+                    if why_txt:
+                        why_html = f'<div class="why-chip">💡 {html.escape(_truncate_words(why_txt, 58))}</div>'
                     if sim_score > 0:
                         extra_meta = f'<div class="match-meta-row">Similarity: {sim_score:.2f} &bull; Est. Rating: {cf_score:.1f}★</div>'
                     else:
@@ -640,7 +849,12 @@ def render_talk_grid(
                     extra_meta_html=extra_meta,
                     matched_quote_html=matched_q_html,
                     sentiment_pill=sentiment,
+                    why_html=why_html,
+                    match_pct=match_pct,
+                    anim_delay_ms=min(card_idx_global * 45, 360),
+                    is_watched=is_watched,
                 )
+                card_idx_global += 1
                 st.markdown(card_html, unsafe_allow_html=True)
 
                 b_col1, b_col2, b_col3 = st.columns([1.02, 0.88, 1.1], gap="small")
@@ -655,14 +869,19 @@ def render_talk_grid(
                             toggle_favorite_state(tid)
                             st.rerun()
                 with b_col2:
-                    if st.button("Info", key=f"{key_prefix}_det_{tid}", use_container_width=True, help="Open full talk details"):
+                    if st.button("Info", key=f"{key_prefix}_det_{tid}", use_container_width=True, help="Open talk details & player"):
                         show_talk_details_dialog(tid)
                 with b_col3:
-                    if st.button("✦ Similar", key=f"{key_prefix}_sim_{tid}", use_container_width=True):
-                        st.session_state.seed_talk_id = tid
-                        st.session_state.for_you_mode = '🔍 Similar to a Selected Talk'
-                        st.session_state.current_page = 'for_you'
-                        st.rerun()
+                    if allow_dismiss:
+                        if st.button("🚫 Hide", key=f"{key_prefix}_hide_{tid}", use_container_width=True, help="Not interested"):
+                            dismiss_talk_state(tid)
+                            st.rerun()
+                    else:
+                        if st.button("✦ Similar", key=f"{key_prefix}_sim_{tid}", use_container_width=True):
+                            st.session_state.seed_talk_id = tid
+                            st.session_state.for_you_mode = '🔍 Similar to a Selected Talk'
+                            st.session_state.current_page = 'for_you'
+                            st.rerun()
 
 
 # Handle Firebase Google Sign-In callback (?auth_code=...)
@@ -689,8 +908,23 @@ if incoming_auth_code:
         st.session_state.current_page = 'signin'
         st.query_params.clear()
 
+# Handle shareable ?talk=<talk_id> deep link
+incoming_talk_param = st.query_params.get("talk")
+if incoming_talk_param and str(incoming_talk_param).isdigit():
+    deep_tid = int(incoming_talk_param)
+    st.query_params.clear()
+    if deep_tid in TALK_LOOKUP:
+        if not st.session_state.authenticated:
+            apply_authenticated_user(
+                {"name": "Guest Explorer", "email": "", "username": "@guest", "provider": "Guest Session", "interests": st.session_state.user_interests, "favorites": []},
+                default_provider="Guest Session",
+                next_page="browse",
+                is_guest=True,
+            )
+        show_talk_details_dialog(deep_tid)
 
-# Custom CSS styling for TalkWise UI
+
+# Custom CSS styling + smooth keyframe animations & mobile breakpoints
 st.markdown("""
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
@@ -700,9 +934,18 @@ st.markdown("""
         color: #111827;
     }
 
-    /* Tighten Streamlit workspace chrome and prevent top header occlusion */
+    @keyframes fadeSlideUp {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes shimmerPulse {
+        0% { background-position: -400px 0; }
+        100% { background-position: 400px 0; }
+    }
+
     .block-container {
-        padding-top: 1.4rem !important;
+        padding-top: 1.25rem !important;
         padding-bottom: 3rem !important;
         max-width: 1320px !important;
     }
@@ -712,7 +955,6 @@ st.markdown("""
         height: 0 !important;
     }
 
-    /* Ensure dialog overlay is 100% opaque with clean surface and zero scroll mask */
     div[data-testid="stDialog"], div[data-baseweb="modal"] {
         z-index: 999999 !important;
     }
@@ -733,7 +975,6 @@ st.markdown("""
         -webkit-mask-image: none !important;
     }
 
-    /* Global rounded buttons with crisp spacing */
     .stButton > button {
         border-radius: 10px !important;
         font-weight: 600 !important;
@@ -762,13 +1003,10 @@ st.markdown("""
         border-color: #cbd5e1 !important;
         background-color: #f8fafc !important;
     }
-
-    /* Input & select polish */
     div[data-baseweb="input"] > div, div[data-baseweb="select"] > div {
         border-radius: 10px !important;
     }
 
-    /* Brand Header */
     .talkwise-brand-wrap {
         display: flex;
         flex-direction: column;
@@ -783,9 +1021,7 @@ st.markdown("""
         display: inline-flex;
         align-items: center;
     }
-    .talkwise-logo span {
-        color: #e62b1e;
-    }
+    .talkwise-logo span { color: #e62b1e; }
     .talkwise-tagline {
         font-size: 0.72rem;
         color: #64748b;
@@ -794,7 +1030,6 @@ st.markdown("""
         margin-top: 2px;
     }
 
-    /* Hero Banner on Browse */
     .browse-hero {
         background: linear-gradient(135deg, #0f172a 0%, #1e293b 70%, #311014 100%);
         border-radius: 16px;
@@ -807,6 +1042,7 @@ st.markdown("""
         flex-wrap: wrap;
         gap: 14px;
         box-shadow: 0 8px 22px -6px rgba(15, 23, 42, 0.25);
+        animation: fadeSlideUp 0.35s ease both;
     }
     .browse-hero-title {
         font-size: 1.35rem;
@@ -822,27 +1058,27 @@ st.markdown("""
     .hero-pill-stat {
         background: rgba(255, 255, 255, 0.1);
         border: 1px solid rgba(255, 255, 255, 0.16);
-        padding: 8px 14px;
+        padding: 7px 14px;
         border-radius: 999px;
-        font-size: 0.8rem;
+        font-size: 0.79rem;
         font-weight: 600;
         color: #f8fafc;
     }
 
-    /* Talk Cards Grid */
     .talk-card-wrapper {
         background: #ffffff;
         border-radius: 14px;
         overflow: hidden;
         border: 1px solid #e2e8f0;
         box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
-        transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+        transition: all 0.24s cubic-bezier(0.16, 1, 0.3, 1);
         display: flex;
         flex-direction: column;
         margin-bottom: 10px;
         position: relative;
         z-index: 1;
         isolation: isolate;
+        animation: fadeSlideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
     .talk-card-wrapper:hover {
         transform: translateY(-4px);
@@ -863,7 +1099,7 @@ st.markdown("""
         height: 175px !important;
         object-fit: cover !important;
         display: block !important;
-        opacity: 0.94;
+        opacity: 0.95;
         transition: transform 0.35s ease;
     }
     .talk-card-wrapper:hover .thumbnail-img {
@@ -883,11 +1119,34 @@ st.markdown("""
         padding: 4px 9px;
         border-radius: 6px;
     }
+    .live-badge {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        background: #059669;
+        color: #ffffff;
+        font-size: 0.64rem;
+        font-weight: 800;
+        padding: 3px 7px;
+        border-radius: 5px;
+        letter-spacing: 0.5px;
+    }
+    .watched-badge {
+        position: absolute;
+        bottom: 8px;
+        left: 10px;
+        background: rgba(15, 23, 42, 0.85);
+        color: #4ade80;
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 5px;
+    }
     .duration-badge {
         position: absolute;
         bottom: 8px;
         right: 8px;
-        background: rgba(15, 23, 42, 0.82);
+        background: rgba(15, 23, 42, 0.84);
         backdrop-filter: blur(4px);
         color: #ffffff;
         font-size: 0.74rem;
@@ -897,6 +1156,17 @@ st.markdown("""
         display: flex;
         align-items: center;
         gap: 4px;
+    }
+    .match-progress-track {
+        width: 100%;
+        height: 4px;
+        background: #f1f5f9;
+        overflow: hidden;
+    }
+    .match-progress-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #f97316, #e62b1e);
+        transition: width 0.5s ease-out;
     }
     .card-body {
         padding: 14px 16px 14px 16px;
@@ -934,18 +1204,31 @@ st.markdown("""
         font-weight: 700;
         color: #0f172a;
         line-height: 1.35;
-        margin-bottom: 8px;
+        margin-bottom: 6px;
         display: -webkit-box;
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
         overflow: hidden;
         min-height: 2.7em;
     }
+    .why-chip {
+        background: #ecfdf5;
+        color: #065f46;
+        border: 1px solid #a7f3d0;
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 6px;
+        margin-bottom: 7px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
     .description-snip {
         font-size: 0.83rem;
         color: #475569;
         line-height: 1.48;
-        margin-bottom: 12px;
+        margin-bottom: 10px;
         display: -webkit-box;
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
@@ -985,11 +1268,8 @@ st.markdown("""
         font-weight: 700;
         font-size: 0.82rem;
     }
-    .watch-link:hover {
-        text-decoration: underline;
-    }
+    .watch-link:hover { text-decoration: underline; }
 
-    /* Sign In Split Screen Layout */
     .signin-hero-panel {
         background: linear-gradient(180deg, rgba(15,23,42,0.72) 0%, rgba(15,23,42,0.95) 100%), url('https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?w=900&auto=format&fit=crop&q=80');
         background-size: cover;
@@ -1003,28 +1283,10 @@ st.markdown("""
         color: white;
         box-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.3);
     }
-    .signin-hero-title {
-        font-size: 2.3rem;
-        font-weight: 800;
-        line-height: 1.18;
-        color: #ffffff;
-        max-width: 350px;
-    }
-    .signin-hero-sub {
-        color: #cbd5e1;
-        font-size: 0.96rem;
-        max-width: 340px;
-        margin-top: 14px;
-        line-height: 1.5;
-    }
-    .ted-brand-logo {
-        font-size: 2.3rem;
-        font-weight: 900;
-        color: #e62b1e;
-        letter-spacing: -1px;
-    }
+    .signin-hero-title { font-size: 2.3rem; font-weight: 800; line-height: 1.18; color: #ffffff; max-width: 350px; }
+    .signin-hero-sub { color: #cbd5e1; font-size: 0.96rem; max-width: 340px; margin-top: 14px; line-height: 1.5; }
+    .ted-brand-logo { font-size: 2.3rem; font-weight: 900; color: #e62b1e; letter-spacing: -1px; }
 
-    /* Profile Page Header Card */
     .profile-card {
         background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
         border-radius: 16px;
@@ -1034,17 +1296,10 @@ st.markdown("""
         box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12);
     }
     .profile-avatar-large {
-        width: 72px;
-        height: 72px;
-        border-radius: 50%;
+        width: 72px; height: 72px; border-radius: 50%;
         background: linear-gradient(135deg, #e62b1e 0%, #f97316 100%);
-        color: white;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 2rem;
-        font-weight: 800;
-        box-shadow: 0 4px 10px rgba(230, 43, 30, 0.4);
+        color: white; display: flex; align-items: center; justify-content: center;
+        font-size: 2rem; font-weight: 800; box-shadow: 0 4px 10px rgba(230, 43, 30, 0.4);
     }
     .stat-box {
         background: rgba(255, 255, 255, 0.08);
@@ -1053,20 +1308,9 @@ st.markdown("""
         padding: 12px 18px;
         text-align: center;
     }
-    .stat-val {
-        font-size: 1.4rem;
-        font-weight: 700;
-        color: #ffffff;
-    }
-    .stat-lbl {
-        font-size: 0.76rem;
-        color: #94a3b8;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-    }
+    .stat-val { font-size: 1.4rem; font-weight: 700; color: #ffffff; }
+    .stat-lbl { font-size: 0.76rem; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
 
-    /* Seed Talk Highlight Banner on For You */
     .seed-banner {
         background: #f8fafc;
         border: 1px solid #e2e8f0;
@@ -1086,11 +1330,17 @@ st.markdown("""
         font-weight: 600;
         margin: 0 6px 6px 0;
     }
+
+    @media (max-width: 768px) {
+        .signin-hero-panel { min-height: 260px; padding: 24px; }
+        .signin-hero-title { font-size: 1.55rem; }
+        .browse-hero { padding: 16px; }
+    }
 </style>
 """, unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
-# NAVIGATION BAR (TalkWise Brand + Active Highlighting + User Account Controls)
+# TOP NAVIGATION BAR
 # -----------------------------------------------------------------------------
 nav_col1, nav_col2, nav_col3 = st.columns([1.4, 3.6, 2.2], vertical_alignment="center")
 
@@ -1106,60 +1356,27 @@ with nav_col1:
 with nav_col2:
     n1, n2, n3 = st.columns(3, gap="small")
     with n1:
-        if st.button(
-            "🔎 Browse",
-            key="nav_browse",
-            type="primary" if st.session_state.current_page == 'browse' else "secondary",
-            use_container_width=True,
-        ):
+        if st.button("🔎 Browse", key="nav_browse", type="primary" if st.session_state.current_page == 'browse' else "secondary", use_container_width=True):
             if not st.session_state.authenticated:
                 apply_authenticated_user(
-                    {
-                        "name": "Guest Explorer",
-                        "email": "",
-                        "username": "@guest",
-                        "provider": "Guest Session",
-                        "interests": st.session_state.user_interests,
-                        "favorites": st.session_state.favorites,
-                    },
-                    default_provider="Guest Session",
-                    next_page="browse",
-                    is_guest=True,
+                    {"name": "Guest Explorer", "email": "", "username": "@guest", "provider": "Guest Session", "interests": st.session_state.user_interests, "favorites": st.session_state.favorites},
+                    default_provider="Guest Session", next_page="browse", is_guest=True,
                 )
             else:
                 st.session_state.current_page = 'browse'
             st.rerun()
     with n2:
-        if st.button(
-            "✨ For You",
-            key="nav_foryou",
-            type="primary" if st.session_state.current_page == 'for_you' else "secondary",
-            use_container_width=True,
-        ):
+        if st.button("✨ For You", key="nav_foryou", type="primary" if st.session_state.current_page == 'for_you' else "secondary", use_container_width=True):
             if not st.session_state.authenticated:
                 apply_authenticated_user(
-                    {
-                        "name": "Guest Explorer",
-                        "email": "",
-                        "username": "@guest",
-                        "provider": "Guest Session",
-                        "interests": st.session_state.user_interests,
-                        "favorites": st.session_state.favorites,
-                    },
-                    default_provider="Guest Session",
-                    next_page="for_you",
-                    is_guest=True,
+                    {"name": "Guest Explorer", "email": "", "username": "@guest", "provider": "Guest Session", "interests": st.session_state.user_interests, "favorites": st.session_state.favorites},
+                    default_provider="Guest Session", next_page="for_you", is_guest=True,
                 )
             else:
                 st.session_state.current_page = 'for_you'
             st.rerun()
     with n3:
-        if st.button(
-            "ℹ️ About",
-            key="nav_about",
-            type="primary" if st.session_state.current_page == 'about' else "secondary",
-            use_container_width=True,
-        ):
+        if st.button("ℹ️ About", key="nav_about", type="primary" if st.session_state.current_page == 'about' else "secondary", use_container_width=True):
             st.session_state.current_page = 'about'
             st.rerun()
 
@@ -1169,12 +1386,7 @@ with nav_col3:
         with p_col1:
             fav_cnt = len(st.session_state.favorites)
             dp_label = f"👤 {st.session_state.username}" + (f" ({fav_cnt})" if fav_cnt else "")
-            if st.button(
-                dp_label,
-                key="btn_open_profile",
-                type="primary" if st.session_state.current_page == 'profile' else "secondary",
-                use_container_width=True,
-            ):
+            if st.button(dp_label, key="btn_open_profile", type="primary" if st.session_state.current_page == 'profile' else "secondary", use_container_width=True):
                 st.session_state.current_page = 'profile'
                 st.rerun()
         with p_col2:
@@ -1188,12 +1400,7 @@ with nav_col3:
     elif st.session_state.authenticated and st.session_state.is_guest:
         g_col1, g_col2 = st.columns([1.4, 1.4])
         with g_col1:
-            if st.button(
-                "🎯 Interests",
-                key="btn_guest_interests",
-                type="primary" if st.session_state.current_page == 'onboarding' else "secondary",
-                use_container_width=True,
-            ):
+            if st.button("🎯 Interests", key="btn_guest_interests", type="primary" if st.session_state.current_page == 'onboarding' else "secondary", use_container_width=True):
                 st.session_state.current_page = 'onboarding'
                 st.rerun()
         with g_col2:
@@ -1201,30 +1408,25 @@ with nav_col3:
                 st.session_state.current_page = 'signin'
                 st.rerun()
     else:
-        if st.button(
-            "Sign In | TED",
-            key="btn_nav_signin",
-            type="primary",
-            use_container_width=True,
-        ):
+        if st.button("Sign In | TED", key="btn_nav_signin", type="primary", use_container_width=True):
             st.session_state.current_page = 'signin'
             st.rerun()
 
-st.markdown("<hr style='margin-top: 8px; margin-bottom: 20px; border-color: #f1f5f9;' />", unsafe_allow_html=True)
+st.markdown("<hr style='margin-top: 8px; margin-bottom: 18px; border-color: #f1f5f9;' />", unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
-# PAGE 1: SIGN IN / REGISTRATION / FIREBASE OAUTH (Allowing About & Guest Preview)
+# PAGE 1: SIGN IN / REGISTRATION / FIREBASE OAUTH
 # -----------------------------------------------------------------------------
 if st.session_state.current_page == 'signin' or (not st.session_state.authenticated and st.session_state.current_page != 'about'):
     hero_col, form_col = st.columns([1.08, 1], gap="large")
 
     with hero_col:
-        st.markdown("""
+        st.markdown(f"""
         <div class="signin-hero-panel">
             <div>
                 <div class="signin-hero-title">Your TED account unlocks a world of ideas</div>
                 <div class="signin-hero-sub">
-                    Explore 2,628+ talks with hybrid ML recommendations, natural-language quote search, and saved playlists.
+                    Explore {len(df_talks):,}+ talks with dual TF-IDF + LSA semantic AI, real-time TED RSS updates, and personalized watchlists.
                 </div>
             </div>
             <div class="ted-brand-logo">TED</div>
@@ -1237,7 +1439,6 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
 
         auth_tab1, auth_tab2 = st.tabs(["🔑 Sign In", "📝 Create Account"])
 
-        # Tab 1: Sign in with existing credentials
         with auth_tab1:
             si_email = st.text_input("Gmail or Email address", value=st.session_state.user_email, key="si_email_field", placeholder="name@gmail.com")
             si_pass = st.text_input("Password", type="password", value="Ayush@123" if si_email == "ayush.gupta@gmail.com" else "", key="si_pass_field", placeholder="Enter your password")
@@ -1248,26 +1449,18 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                     if not si_email.strip() or not si_pass:
                         st.error("Please enter both your email address and password.")
                     else:
-                        login_ok = False
-                        login_err = "Authentication failed."
-                        logged_user = None
+                        login_ok, login_err, logged_user = False, "Authentication failed.", None
                         try:
-                            resp = requests.post(
-                                f"{API_BASE_URL}/api/auth/email/login",
-                                json={"email": si_email.strip(), "password": si_pass},
-                                timeout=8,
-                            )
+                            resp = requests.post(f"{API_BASE_URL}/api/auth/email/login", json={"email": si_email.strip(), "password": si_pass}, timeout=8)
                             data = resp.json()
                             if resp.status_code == 200 and data.get("success"):
-                                login_ok = True
-                                logged_user = data["user"]
+                                login_ok, logged_user = True, data["user"]
                             else:
                                 login_err = format_api_error(data, login_err)
                         except requests.RequestException:
                             res = auth_manager.authenticate_user(si_email, si_pass)
                             if res.get("success"):
-                                login_ok = True
-                                logged_user = res["user"]
+                                login_ok, logged_user = True, res["user"]
                             else:
                                 login_err = res.get("error", login_err)
 
@@ -1301,11 +1494,7 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                         st.error("Please enter your registered email address.")
                     else:
                         try:
-                            fp_resp = requests.post(
-                                f"{API_BASE_URL}/api/auth/password/forgot",
-                                json={"email": fp_email.strip()},
-                                timeout=10,
-                            )
+                            fp_resp = requests.post(f"{API_BASE_URL}/api/auth/password/forgot", json={"email": fp_email.strip()}, timeout=10)
                             fp_data = fp_resp.json()
                             if fp_resp.status_code == 200:
                                 st.session_state.fp_feedback = fp_data
@@ -1327,7 +1516,6 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                     if fp_feedback.get("reset_url"):
                         st.markdown(f"[Open Password Reset Page]({fp_feedback['reset_url']})")
 
-        # Tab 2: Create a genuine user account
         with auth_tab2:
             reg_name = st.text_input("Full Name", placeholder="e.g. Ayush Gupta", key="reg_name_input")
             reg_email = st.text_input("Gmail or Email ID", placeholder="e.g. ayush.gupta@gmail.com", key="reg_email_input")
@@ -1342,26 +1530,18 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                 elif reg_pass1 != reg_pass2:
                     st.error("Passwords do not match.")
                 else:
-                    reg_ok = False
-                    reg_err = "Registration failed."
-                    new_user = None
+                    reg_ok, reg_err, new_user = False, "Registration failed.", None
                     try:
-                        s_resp = requests.post(
-                            f"{API_BASE_URL}/api/auth/email/signup",
-                            json={"name": reg_name.strip(), "email": reg_email.strip(), "password": reg_pass1},
-                            timeout=10,
-                        )
+                        s_resp = requests.post(f"{API_BASE_URL}/api/auth/email/signup", json={"name": reg_name.strip(), "email": reg_email.strip(), "password": reg_pass1}, timeout=10)
                         s_data = s_resp.json()
                         if s_resp.status_code == 200 and s_data.get("success"):
-                            reg_ok = True
-                            new_user = s_data["user"]
+                            reg_ok, new_user = True, s_data["user"]
                         else:
                             reg_err = format_api_error(s_data, reg_err)
                     except requests.RequestException:
                         reg_res = auth_manager.register_user(reg_name, reg_email, reg_pass1, provider="Email & Password")
                         if reg_res.get("success"):
-                            reg_ok = True
-                            new_user = reg_res["user"]
+                            reg_ok, new_user = True, reg_res["user"]
                         else:
                             reg_err = reg_res.get("error", reg_err)
 
@@ -1372,61 +1552,42 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                     else:
                         st.error(reg_err)
 
-        st.markdown("<div style='text-align: center; margin: 16px 0; color: #94a3b8; font-size: 0.85rem;'>───────── Or continue with ─────────</div>", unsafe_allow_html=True)
+        st.markdown("<div style='text-align: center; margin: 14px 0; color: #94a3b8; font-size: 0.85rem;'>───────── Or continue with ─────────</div>", unsafe_allow_html=True)
 
         if st.session_state.firebase_auth_error:
             st.error(st.session_state.firebase_auth_error)
             st.session_state.firebase_auth_error = ''
 
-        fb_configured = firebase_auth.is_firebase_configured()
-
-        def render_firebase_auth_button(provider_key: str) -> str:
-            meta = firebase_auth.FIREBASE_PROVIDERS[provider_key]
-            auth_url = f"{PUBLIC_API_URL}/auth/{provider_key}?next={urllib.parse.quote(PUBLIC_UI_URL, safe='')}"
-            return (
+        if firebase_auth.is_firebase_configured():
+            meta = firebase_auth.FIREBASE_PROVIDERS["google"]
+            auth_url = f"{PUBLIC_API_URL}/auth/google?next={urllib.parse.quote(PUBLIC_UI_URL, safe='')}"
+            st.markdown(
                 f'<a href="{html.escape(auth_url)}" target="_self" style="'
                 'display: flex; align-items: center; justify-content: center; gap: 10px;'
                 'width: 100%; padding: 11px 14px; border-radius: 10px;'
                 'background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;'
                 'font-weight: 600; font-size: 0.93rem; text-decoration: none;'
                 'box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); margin-bottom: 10px;">'
-                f'{meta["icon_svg"]}<span>{html.escape(meta["button_text"])}</span></a>'
-            )
-
-        if fb_configured:
-            st.markdown(render_firebase_auth_button("google"), unsafe_allow_html=True)
-        else:
-            st.warning(
-                "Firebase Web SDK config (`apiKey` / `appId`) is not populated yet in `firebase_config.json`. "
-                "Run `firebase login` and fetch your Web SDK config to enable live Google Sign-In."
+                f'{meta["icon_svg"]}<span>{html.escape(meta["button_text"])}</span></a>',
+                unsafe_allow_html=True,
             )
 
         if st.button("👀 Explore Catalog as Guest", key="btn_guest_explore", use_container_width=True):
             apply_authenticated_user(
-                {
-                    "name": "Guest Explorer",
-                    "email": "",
-                    "username": "@guest",
-                    "provider": "Guest Session",
-                    "interests": ["Technology", "Science", "Innovation"],
-                    "favorites": [],
-                },
-                default_provider="Guest Session",
-                next_page="browse",
-                is_guest=True,
+                {"name": "Guest Explorer", "email": "", "username": "@guest", "provider": "Guest Session", "interests": ["Technology", "Science", "Innovation"], "favorites": []},
+                default_provider="Guest Session", next_page="browse", is_guest=True,
             )
             st.rerun()
 
 # -----------------------------------------------------------------------------
-# PAGE 2: USER PROFILE PAGE (Under User DP)
+# PAGE 2: USER PROFILE & LEARNING DNA ANALYTICS
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'profile':
-    st.markdown("## 👤 User Profile & Account Settings")
-    st.caption("Manage your verified TED identity, saved talks library, watch history, and topic preferences.")
+    st.markdown("## 👤 User Profile & Learning DNA")
+    st.caption("Manage your TED identity, saved library, personal learning analytics, and preferences.")
 
     avatar_inner = (
-        f'<img src="{html.escape(st.session_state.photo_url)}" alt="Avatar" '
-        f'style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" />'
+        f'<img src="{html.escape(st.session_state.photo_url)}" alt="Avatar" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" />'
         if st.session_state.get("photo_url")
         else html.escape((st.session_state.user_name or "T")[0].upper())
     )
@@ -1446,40 +1607,63 @@ elif st.session_state.current_page == 'profile':
                 </div>
             </div>
             <div style="display: flex; gap: 14px;">
-                <div class="stat-box">
-                    <div class="stat-val">{len(st.session_state.favorites)}</div>
-                    <div class="stat-lbl">Saved Talks</div>
-                </div>
-                <div class="stat-box">
-                    <div class="stat-val">{len(st.session_state.user_interests)}</div>
-                    <div class="stat-lbl">Interests</div>
-                </div>
-                <div class="stat-box">
-                    <div class="stat-val">{len(st.session_state.watch_history)}</div>
-                    <div class="stat-lbl">Viewed</div>
-                </div>
+                <div class="stat-box"><div class="stat-val">{len(st.session_state.favorites)}</div><div class="stat-lbl">Saved</div></div>
+                <div class="stat-box"><div class="stat-val">{len(st.session_state.watched_talks)}</div><div class="stat-lbl">Watched</div></div>
+                <div class="stat-box"><div class="stat-val">{len(st.session_state.user_interests)}</div><div class="stat-lbl">Interests</div></div>
             </div>
         </div>
     </div>
     """, unsafe_allow_html=True)
 
-    p_tab1, p_tab2, p_tab3 = st.tabs(["⭐ Saved Talks", "🕒 Recently Viewed", "🎯 Topic Interests"])
+    p_tab1, p_tab2, p_tab3, p_tab4 = st.tabs(["⭐ Saved Talks", "🧬 Learning DNA", "🕒 Recently Viewed", "🎯 Topic Interests"])
 
-    # Tab 1: Saved Favorites Gallery
     with p_tab1:
         fav_ids = st.session_state.favorites
         if not fav_ids:
-            st.info("You haven't saved any talks yet. Browse talks and click **🤍 Save** on any talk to add it here.")
-            if st.button("🔎 Discover Talks Now", type="primary", key="prof_go_browse"):
-                st.session_state.current_page = 'browse'
-                st.rerun()
+            st.info("You haven't saved any talks yet. Browse talks and click **🤍 Save** on any card.")
         else:
             fav_talks = df_talks[df_talks['talk_id'].isin(fav_ids)]
             st.markdown(f"### You have **{len(fav_talks)}** saved talks in your library")
+            ex1, ex2, _ = st.columns([1.2, 1.3, 3])
+            with ex1:
+                csv_bytes = fav_talks[['talk_id', 'title', 'main_speaker', 'duration_minutes', 'views', 'url']].to_csv(index=False).encode('utf-8')
+                st.download_button("⬇️ Export CSV", data=csv_bytes, file_name="talkwise_watchlist.csv", mime="text/csv", use_container_width=True)
+            with ex2:
+                md_lines = ["# My TalkWise Watchlist\n"] + [
+                    f"- **[{r['title']}]({r['url']})** — *{r['main_speaker']}* ({int(r['duration_minutes'])} min)"
+                    for _, r in fav_talks.iterrows()
+                ]
+                st.download_button("📝 Export Markdown", data="\n".join(md_lines).encode('utf-8'), file_name="talkwise_watchlist.md", mime="text/markdown", use_container_width=True)
             render_talk_grid(fav_talks, key_prefix="prof_fav", allow_remove_fav=True)
 
-    # Tab 2: Watch / Preview History
     with p_tab2:
+        combined_ids = list(dict.fromkeys(st.session_state.favorites + st.session_state.watched_talks + st.session_state.watch_history))
+        if not combined_ids:
+            st.info("Save or inspect a few talks to unlock your live interactive Learning DNA charts!")
+        else:
+            user_talks = df_talks[df_talks['talk_id'].isin(combined_ids)].copy()
+            total_mins = int(user_talks['duration_minutes'].sum())
+            k1, k2, k3 = st.columns(3)
+            k1.metric("Talks Explored", f"{len(user_talks)}")
+            k2.metric("Total Watch Time", f"{total_mins} min")
+            k3.metric("Top Speaker", str(user_talks['main_speaker'].mode().iloc[0]) if not user_talks.empty else "—")
+
+            c_dna1, c_dna2 = st.columns(2)
+            with c_dna1:
+                user_talks['primary_topic'] = user_talks['tags_string'].apply(get_primary_category)
+                topic_counts = user_talks['primary_topic'].value_counts().reset_index()
+                topic_counts.columns = ['Topic', 'Talks']
+                fig_t = px.pie(topic_counts, names='Topic', values='Talks', hole=0.45, title="Your Topic Exploration Mix", template="plotly_white")
+                fig_t.update_layout(height=320, margin=dict(l=10, r=10, t=42, b=10))
+                st.plotly_chart(fig_t, use_container_width=True)
+            with c_dna2:
+                sent_counts = user_talks['dominant_sentiment'].value_counts().reset_index()
+                sent_counts.columns = ['Tone', 'Count']
+                fig_s = px.bar(sent_counts, x='Tone', y='Count', color='Tone', title="Your Preferred Talk Vibe", template="plotly_white")
+                fig_s.update_layout(height=320, margin=dict(l=10, r=10, t=42, b=10), showlegend=False)
+                st.plotly_chart(fig_s, use_container_width=True)
+
+    with p_tab3:
         hist_ids = st.session_state.watch_history
         if not hist_ids:
             st.info("No viewed talks yet. Click **Info** on any talk card to inspect its summary and track it here.")
@@ -1491,11 +1675,9 @@ elif st.session_state.current_page == 'profile':
             st.markdown(f"### Last **{len(hist_talks)}** talks you inspected")
             render_talk_grid(hist_talks, key_prefix="prof_hist")
 
-    # Tab 3: Manage Interests
-    with p_tab3:
+    with p_tab4:
         st.markdown("### Update Your Topic Interests")
         st.caption("Select categories to dynamically guide your personalized **✨ For You** feed.")
-
         all_available = TOPIC_CATEGORIES[1:]
         cols = st.columns(4)
         new_interests = []
@@ -1513,11 +1695,6 @@ elif st.session_state.current_page == 'profile':
             st.success("Interests saved successfully!")
             st.rerun()
 
-    st.markdown("---")
-    if st.button("← Back to Browse Talks", type="secondary", key="prof_back_browse"):
-        st.session_state.current_page = 'browse'
-        st.rerun()
-
 # -----------------------------------------------------------------------------
 # PAGE 3: INTEREST CATEGORIES ONBOARDING
 # -----------------------------------------------------------------------------
@@ -1527,8 +1704,7 @@ elif st.session_state.current_page == 'onboarding':
     st.markdown("---")
 
     all_available = TOPIC_CATEGORIES[1:]
-
-    qc1, qc2, qc3 = st.columns([1, 1, 4])
+    qc1, qc2, _ = st.columns([1, 1, 4])
     with qc1:
         if st.button("Select All", key="onb_sel_all", use_container_width=True):
             for cat in all_available:
@@ -1549,8 +1725,7 @@ elif st.session_state.current_page == 'onboarding':
                 st.session_state[key_cb] = cat in st.session_state.user_interests
             kw = 'global' if cat == 'Global Issues' else cat.lower()
             cat_count = int(df_talks['tags_string'].str.contains(kw, case=False, na=False).sum())
-            checked = st.checkbox(f"{TOPIC_ICONS.get(cat, '📌')} {cat} ({cat_count})", key=key_cb)
-            if checked:
+            if st.checkbox(f"{TOPIC_ICONS.get(cat, '📌')} {cat} ({cat_count})", key=key_cb):
                 updated_interests.append(cat)
 
     st.markdown("---")
@@ -1564,28 +1739,39 @@ elif st.session_state.current_page == 'onboarding':
             st.toast("Preferences saved!")
             st.rerun()
     with c_save2:
-        st.caption(f"Selected **{len(updated_interests)}** topic categories. You can update these anytime.")
+        st.caption(f"Selected **{len(updated_interests)}** topic categories.")
 
 # -----------------------------------------------------------------------------
-# PAGE 4: BROWSE TALKS (Semantic & Quote Search + Responsive Category Pills)
+# PAGE 4: BROWSE TALKS (Semantic Search + Live Sync + Responsive Pills)
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'browse':
-    # Friendly Personalized Greeting Banner
     first_name = (st.session_state.user_name or "Explorer").split()[0]
-    greeting = f"Welcome back, {html.escape(first_name)} 👋" if not st.session_state.is_guest else "Explore 2,628+ TED Talks 💡"
-    st.markdown(
-        f'<div class="browse-hero">'
-        f'<div>'
-        f'<div class="browse-hero-title">{greeting}</div>'
-        f'<p class="browse-hero-sub">Search by single topic, full question, or verbatim TED quote — or browse by category below.</p>'
-        f'</div>'
-        f'<div style="display:flex; gap:10px; flex-wrap:wrap;">'
-        f'<span class="hero-pill-stat">📚 {len(df_talks):,} Talks</span>'
-        f'<span class="hero-pill-stat">❤️ {len(st.session_state.favorites)} Saved</span>'
-        f'</div>'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
+    greeting = f"Welcome back, {html.escape(first_name)} 👋" if not st.session_state.is_guest else f"Explore {len(df_talks):,}+ TED & TEDx Talks 💡"
+
+    hero_l, hero_r = st.columns([4.2, 1.3], vertical_alignment="center")
+    with hero_l:
+        st.markdown(
+            f'<div class="browse-hero">'
+            f'<div>'
+            f'<div class="browse-hero-title">{greeting}</div>'
+            f'<p class="browse-hero-sub">Full archive + tedx_dataset (2025) + live TED.com RSS releases through 2026.</p>'
+            f'</div>'
+            f'<div style="display:flex; gap:10px; flex-wrap:wrap;">'
+            f'<span class="hero-pill-stat">📚 {len(df_talks):,} Talks</span>'
+            f'<span class="hero-pill-stat">❤️ {len(st.session_state.favorites)} Saved</span>'
+            f'</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with hero_r:
+        if st.button("🔄 Sync Live TED", key="btn_sync_live_ted", type="primary", use_container_width=True, help="Fetch newest TED talks from live TED.com RSS"):
+            sync_live_ted_catalog_action()
+            st.rerun()
+        st.link_button("🤖 Gradio AI Lab ↗", GRADIO_STUDIO_URL, use_container_width=True)
+
+    if st.session_state.live_sync_status:
+        st.success(st.session_state.live_sync_status)
+        st.session_state.live_sync_status = ''
 
     # Search, Duration & Sort Controls
     search_col, dur_col, sort_col, clr_col = st.columns([3.2, 1.15, 1.25, 0.7])
@@ -1594,7 +1780,7 @@ elif st.session_state.current_page == 'browse':
         st.text_input(
             "Search talks",
             key="browse_search_input",
-            placeholder="🔍 Search words, questions, or quotes (e.g. 'creativity in schools', 'AI', 'sleep')...",
+            placeholder="🔍 Search concepts, questions, or quotes (e.g. 'stage fright anxiety', 'AI', 'creativity')...",
             label_visibility="collapsed",
         )
         if st.session_state.browse_search_input != st.session_state.search_query:
@@ -1606,24 +1792,14 @@ elif st.session_state.current_page == 'browse':
             st.rerun()
 
     with dur_col:
-        st.selectbox(
-            "Duration",
-            options=["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"],
-            key="browse_dur_select",
-            label_visibility="collapsed",
-        )
+        st.selectbox("Duration", options=["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"], key="browse_dur_select", label_visibility="collapsed")
         if st.session_state.browse_dur_select != st.session_state.browse_duration:
             st.session_state.browse_duration = st.session_state.browse_dur_select
             st.session_state.page_number = 1
             st.rerun()
 
     with sort_col:
-        st.selectbox(
-            "Sort by",
-            options=["Most Viewed", "Most Relevant", "Duration (Short)", "Duration (Long)", "Newest"],
-            key="browse_sort_select",
-            label_visibility="collapsed",
-        )
+        st.selectbox("Sort by", options=["Most Viewed", "Most Relevant", "Duration (Short)", "Duration (Long)", "Newest"], key="browse_sort_select", label_visibility="collapsed")
         if st.session_state.browse_sort_select != st.session_state.sort_by:
             st.session_state.sort_by = st.session_state.browse_sort_select
             st.session_state.page_number = 1
@@ -1632,20 +1808,13 @@ elif st.session_state.current_page == 'browse':
     with clr_col:
         has_active_filters = bool(
             st.session_state.search_query.strip()
+            or st.session_state.speaker_filter
             or st.session_state.selected_category != 'All Topics'
             or st.session_state.browse_duration != 'Any Duration'
         )
-        st.button(
-            "↺ Reset",
-            key="btn_reset_top",
-            disabled=not has_active_filters,
-            on_click=reset_browse_filters,
-            use_container_width=True,
-            help="Reset search and filters",
-        )
+        st.button("↺ Reset", key="btn_reset_top", disabled=not has_active_filters, on_click=reset_browse_filters, use_container_width=True)
 
-    # Quick-try semantic search suggestions when search bar is empty
-    if not st.session_state.search_query.strip():
+    if not st.session_state.search_query.strip() and not st.session_state.speaker_filter:
         st.caption("Quick try semantic & quote search:")
         sample_queries = [
             ("💡 Creativity in schools", "creativity in schools"),
@@ -1656,47 +1825,27 @@ elif st.session_state.current_page == 'browse':
         s_cols = st.columns(4, gap="small")
         for idx, (label, q_val) in enumerate(sample_queries):
             with s_cols[idx]:
-                st.button(
-                    label,
-                    key=f"quick_q_{idx}",
-                    on_click=apply_quick_search_cb,
-                    args=(q_val,),
-                    use_container_width=True,
-                )
+                st.button(label, key=f"quick_q_{idx}", on_click=apply_quick_search_cb, args=(q_val,), use_container_width=True)
 
-    # Responsive auto-wrapping Topic Pills (replaces cramped 14-column layout)
-    chosen_cat = st.pills(
-        "Filter by Topic",
-        options=TOPIC_CATEGORIES,
-        selection_mode="single",
-        key="browse_cat_pills",
-        label_visibility="collapsed",
-    )
+    chosen_cat = st.pills("Filter by Topic", options=TOPIC_CATEGORIES, selection_mode="single", key="browse_cat_pills", label_visibility="collapsed")
     resolved_cat = chosen_cat if chosen_cat else 'All Topics'
     if resolved_cat != st.session_state.selected_category:
         st.session_state.selected_category = resolved_cat
         st.session_state.page_number = 1
         st.rerun()
 
-    # -------------------------------------------------------------------------
-    # SEARCH & FILTER DISPATCH
-    # -------------------------------------------------------------------------
     is_semantic_search = bool(st.session_state.search_query and st.session_state.search_query.strip())
 
     if is_semantic_search:
         search_results_df = semantic_engine.search(st.session_state.search_query, top_n=80)
         filtered_df = search_results_df if not search_results_df.empty else pd.DataFrame()
 
-        if not filtered_df.empty and 'film_year' not in filtered_df.columns:
-            filtered_df = pd.merge(
-                filtered_df,
-                df_talks[['talk_id', 'film_year', 'published_date', 'speaker_occupation', 'description']],
-                on='talk_id',
-                how='left',
-                suffixes=('', '_full'),
-            )
-            if 'description_full' in filtered_df.columns:
-                filtered_df['description'] = filtered_df['description'].fillna(filtered_df['description_full'])
+        if not filtered_df.empty:
+            extra_cols = [c for c in ['film_year', 'published_date', 'speaker_occupation', 'description', 'thumbnail_url', 'source'] if c in df_talks.columns]
+            filtered_df = pd.merge(filtered_df, df_talks[['talk_id'] + extra_cols], on='talk_id', how='left', suffixes=('', '_full'))
+            for c in extra_cols:
+                if f'{c}_full' in filtered_df.columns:
+                    filtered_df[c] = filtered_df[c].fillna(filtered_df[f'{c}_full'])
 
         if not filtered_df.empty and st.session_state.selected_category != 'All Topics':
             kw = 'global' if st.session_state.selected_category == 'Global Issues' else st.session_state.selected_category.lower()
@@ -1706,6 +1855,8 @@ elif st.session_state.current_page == 'browse':
         filtered_df = apply_sort_order(filtered_df, st.session_state.sort_by, default_score_col="search_score")
     else:
         filtered_df = df_talks.copy()
+        if st.session_state.speaker_filter:
+            filtered_df = filtered_df[filtered_df['main_speaker'].str.contains(re.escape(st.session_state.speaker_filter), case=False, na=False)] if 're' in globals() else filtered_df[filtered_df['main_speaker'].str.lower() == st.session_state.speaker_filter.lower()]
         if st.session_state.selected_category != 'All Topics':
             kw = 'global' if st.session_state.selected_category == 'Global Issues' else st.session_state.selected_category.lower()
             filtered_df = filtered_df[filtered_df['tags_string'].str.contains(kw, case=False, na=False)]
@@ -1718,43 +1869,27 @@ elif st.session_state.current_page == 'browse':
     total_pages = max(1, int(np.ceil(total_results / page_size)))
     current_p = min(st.session_state.page_number, total_pages)
     start_idx = (current_p - 1) * page_size
-    end_idx = min(start_idx + page_size, total_results)
+    page_talks = filtered_df.iloc[start_idx:min(start_idx + page_size, total_results)]
 
-    page_talks = filtered_df.iloc[start_idx:end_idx]
-
-    # Status summary line
     stat_col1, stat_col2 = st.columns([1.4, 1])
     with stat_col1:
         dur_note = f" &bull; {st.session_state.browse_duration}" if st.session_state.browse_duration != "Any Duration" else ""
+        spk_note = f" &bull; Speaker: <b>{html.escape(st.session_state.speaker_filter)}</b>" if st.session_state.speaker_filter else ""
         if is_semantic_search:
-            safe_q = html.escape(st.session_state.search_query)
-            st.markdown(
-                f"<span style='color: #059669; font-size: 0.9rem;'>⚡ Semantic Search for <b>\"{safe_q}\"</b> &bull; Found <b>{total_results}</b> matches{dur_note}</span>",
-                unsafe_allow_html=True,
-            )
+            st.markdown(f"<span style='color: #059669; font-size: 0.9rem;'>⚡ Dual TF-IDF + LSA Search for <b>\"{html.escape(st.session_state.search_query)}\"</b> &bull; Found <b>{total_results}</b> matches{dur_note}</span>", unsafe_allow_html=True)
         else:
-            st.markdown(
-                f"<span style='color: #64748b; font-size: 0.9rem;'>Showing <b>{len(page_talks)}</b> of <b>{total_results:,}</b> talks in <b>{html.escape(st.session_state.selected_category)}</b>{dur_note}</span>",
-                unsafe_allow_html=True,
-            )
+            st.markdown(f"<span style='color: #64748b; font-size: 0.9rem;'>Showing <b>{len(page_talks)}</b> of <b>{total_results:,}</b> talks in <b>{html.escape(st.session_state.selected_category)}</b>{dur_note}{spk_note}</span>", unsafe_allow_html=True)
     with stat_col2:
         st.markdown(f"<div style='text-align: right; color: #64748b; font-size: 0.9rem;'>Page <b>{current_p}</b> of <b>{total_pages}</b></div>", unsafe_allow_html=True)
 
     st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
 
-    # 3-Column Card Grid
     if total_results == 0:
         st.warning("No talks found matching your current search or filters.")
-        st.button(
-            "↺ Clear Search & Reset Filters",
-            type="primary",
-            key="btn_reset_empty",
-            on_click=reset_browse_filters,
-        )
+        st.button("↺ Clear Search & Reset Filters", type="primary", key="btn_reset_empty", on_click=reset_browse_filters)
     else:
         render_talk_grid(page_talks, key_prefix="browse", is_semantic_search=is_semantic_search)
 
-        # Clean Pagination Controls
         st.markdown("---")
         p_first, p_prev, p_info, p_next, p_last = st.columns([0.9, 1.1, 2.2, 1.1, 0.9])
         with p_first:
@@ -1777,7 +1912,7 @@ elif st.session_state.current_page == 'browse':
                 st.rerun()
 
 # -----------------------------------------------------------------------------
-# PAGE 5: FOR YOU (Interest-Driven Feed + Similar-Talk Hybrid Explorer)
+# PAGE 5: FOR YOU (Live Profile Vector + Similar Talk Graph + Mood Prompt AI)
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'for_you':
     fy_head1, fy_head2 = st.columns([3.5, 1.1], vertical_alignment="center")
@@ -1793,99 +1928,101 @@ elif st.session_state.current_page == 'for_you':
             st.session_state.current_page = 'onboarding'
             st.rerun()
 
-    # Mode switcher between Interest-Based Personalized Feed & Reference Talk Similarity
     fy_mode = st.segmented_control(
         "Recommendation Mode",
-        options=['🎯 Tailored to Your Interests', '🔍 Similar to a Selected Talk'],
+        options=['🎯 Tailored For You', '🔍 Similar to a Selected Talk', '🧠 Mood & Goal AI'],
         key="for_you_mode",
         label_visibility="collapsed",
     )
     if not fy_mode:
-        fy_mode = '🎯 Tailored to Your Interests'
+        fy_mode = '🎯 Tailored For You'
 
-    # Filters & Sort Bar
     f1, f2, f3, f4 = st.columns(4)
     with f1:
-        yt_sort = st.selectbox(
-            "Sort by",
-            options=["Top Match", "Most Viewed", "Top Rated", "Newest"],
-            index=0,
-            key="fy_sort",
-        )
+        yt_sort = st.selectbox("Sort by", options=["Top Match", "Most Viewed", "Top Rated", "Newest"], index=0, key="fy_sort")
     with f2:
-        yt_duration = st.selectbox(
-            "Duration",
-            options=["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"],
-            index=0,
-            key="fy_dur",
-        )
+        yt_duration = st.selectbox("Duration", options=["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"], index=0, key="fy_dur")
     with f3:
-        yt_tone = st.selectbox(
-            "Tone / Vibe",
-            options=["All Tones", "Inspiring", "Informative", "Funny", "Fascinating", "Persuasive", "Courageous"],
-            index=0,
-            key="fy_tone",
-        )
+        yt_tone = st.selectbox("Tone / Vibe", options=["All Tones", "Inspiring", "Informative", "Funny", "Fascinating", "Persuasive", "Courageous"], index=0, key="fy_tone")
     with f4:
-        yt_topic = st.selectbox(
-            "Topic Category",
-            options=["All Topics"] + TOPIC_CATEGORIES[1:],
-            index=0,
-            key="fy_topic",
-        )
+        yt_topic = st.selectbox("Topic Category", options=["All Topics"] + TOPIC_CATEGORIES[1:], index=0, key="fy_topic")
 
     if fy_mode == '🔍 Similar to a Selected Talk':
-        talk_titles = sorted(df_talks['title'].unique().tolist())
+        talk_titles = sorted(df_talks['title'].dropna().astype(str).unique().tolist())
         seed_row = df_talks[df_talks['talk_id'] == st.session_state.seed_talk_id]
         seed_title = seed_row.iloc[0]['title'] if not seed_row.empty else talk_titles[0]
 
-        selected_seed_title = st.selectbox(
-            "🎯 Select a reference talk to discover similar recommendations:",
-            options=talk_titles,
-            index=talk_titles.index(seed_title) if seed_title in talk_titles else 0,
-        )
+        selected_seed_title = st.selectbox("🎯 Select a reference talk:", options=talk_titles, index=talk_titles.index(seed_title) if seed_title in talk_titles else 0)
         seed_match = df_talks[df_talks['title'] == selected_seed_title].iloc[0]
         selected_seed_id = int(seed_match['talk_id'])
         st.session_state.seed_talk_id = selected_seed_id
 
         st.markdown(
             f'<div class="seed-banner">'
-            f'<div style="font-size:0.76rem; text-transform:uppercase; letter-spacing:0.5px; color:#e62b1e; font-weight:700;">Seed Talk Reference</div>'
+            f'<div style="font-size:0.74rem; text-transform:uppercase; letter-spacing:0.5px; color:#e62b1e; font-weight:700;">Seed Talk Reference</div>'
             f'<div style="font-size:1.05rem; font-weight:700; color:#0f172a; margin-top:2px;">{html.escape(str(seed_match["title"]))}</div>'
             f'<div style="font-size:0.84rem; color:#475569; margin-top:2px;">'
-            f'{html.escape(str(seed_match["main_speaker"]))} &bull; {int(seed_match["duration_minutes"])} min &bull; 👁 {format_compact_views(seed_match["views"])} views'
-            f'</div>'
-            f'</div>',
+            f'{html.escape(str(seed_match["main_speaker"]))} &bull; {int(float(seed_match["duration_minutes"]))} min &bull; 👁 {format_compact_views(seed_match["views"])} views'
+            f'</div></div>',
             unsafe_allow_html=True,
         )
 
         hybrid_model.alpha = 0.65
-        recs_df = hybrid_model.recommend("U0001", selected_seed_id, top_n=40)
+        excluded_list = list(set(st.session_state.watched_talks + st.session_state.dismissed_talks))
+        recs_df = hybrid_model.recommend("U0001", selected_seed_id, top_n=40, watched_talks=excluded_list)
         if not recs_df.empty:
             merged_recs = pd.merge(
                 recs_df,
-                df_talks[['talk_id', 'description', 'speaker_occupation', 'url', 'duration_minutes', 'views', 'tags_string', 'dominant_sentiment', 'published_date', 'film_year']],
+                df_talks[['talk_id', 'description', 'speaker_occupation', 'url', 'thumbnail_url', 'duration_minutes', 'views', 'tags_string', 'dominant_sentiment', 'published_date', 'film_year', 'source']],
                 on='talk_id',
                 how='left',
             )
         else:
             merged_recs = pd.DataFrame()
-        feed_heading = f'Recommended Similar Talks for *"{selected_seed_title}"*'
+        feed_heading = f'Recommended Talks for *"{selected_seed_title}"*'
+
+    elif fy_mode == '🧠 Mood & Goal AI':
+        prompt_text = st.text_input(
+            "Describe your current mood, challenge, or goal:",
+            value=st.session_state.mood_prompt,
+            key="fy_mood_input",
+            placeholder="e.g. Give me a motivating 10-min talk on overcoming stage fright...",
+        )
+        st.session_state.mood_prompt = prompt_text
+        res_mood = semantic_engine.search(prompt_text, top_n=45)
+        if not res_mood.empty:
+            extra_cols = [c for c in ['description', 'speaker_occupation', 'published_date', 'film_year', 'source'] if c in df_talks.columns]
+            merged_recs = pd.merge(res_mood, df_talks[['talk_id'] + extra_cols], on='talk_id', how='left', suffixes=('', '_full'))
+            if 'description_full' in merged_recs.columns:
+                merged_recs['description'] = merged_recs['description'].fillna(merged_recs['description_full'])
+            merged_recs['similarity_score'] = merged_recs['search_score'].clip(0, 0.99)
+            merged_recs['hybrid_score'] = merged_recs['search_score'].clip(0, 0.99)
+            merged_recs['cf_predicted_rating'] = merged_recs['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+            merged_recs['why_recommended'] = merged_recs['matched_quote'].fillna('').astype(str).apply(
+                lambda q: f"Quote: {_truncate_words(q, 46)}" if q else "Conceptual mood match"
+            )
+        else:
+            merged_recs = pd.DataFrame()
+        feed_heading = "AI Picks Matching Your Goal & Mood"
+
     else:
-        merged_recs = get_interest_based_recommendations(
-            st.session_state.user_interests,
-            st.session_state.favorites,
+        merged_recs = get_live_personalized_recommendations(
+            interests=st.session_state.user_interests,
+            favorites=st.session_state.favorites,
+            watched=st.session_state.watched_talks,
+            dismissed=st.session_state.dismissed_talks,
+            user_ratings=st.session_state.user_ratings,
             top_n=45,
         )
-        feed_heading = "Top Talks Curated Around Your Topic Interests & Saved Favorites"
+        feed_heading = "Top Talks Personalized From Your Interests, Saved & Rated Talks"
 
     if not merged_recs.empty:
+        if st.session_state.dismissed_talks:
+            merged_recs = merged_recs[~merged_recs['talk_id'].isin(st.session_state.dismissed_talks)]
         merged_recs = apply_duration_filter(merged_recs, yt_duration)
-
         if yt_topic != "All Topics":
             kw = 'global' if yt_topic == 'Global Issues' else yt_topic.lower()
             merged_recs = merged_recs[merged_recs['tags_string'].str.contains(kw, case=False, na=False)]
-
         if yt_tone != "All Tones":
             merged_recs = merged_recs[merged_recs['dominant_sentiment'].str.contains(yt_tone, case=False, na=False)]
 
@@ -1904,151 +2041,133 @@ elif st.session_state.current_page == 'for_you':
         if top_display.empty:
             st.warning("No recommendations matched all active filters. Try widening Duration, Tone, or Topic filters.")
         else:
-            render_talk_grid(top_display, key_prefix="fy", show_match_badge=True)
+            render_talk_grid(top_display, key_prefix="fy", show_match_badge=True, allow_dismiss=True)
     else:
-        st.info("Generating personalized recommendations...")
+        st.info("No matching recommendations found. Try saving a few talks or adjusting your prompt.")
 
 # -----------------------------------------------------------------------------
-# PAGE 6: ABOUT PROJECT (Tabbed Technical Documentation)
+# PAGE 6: ABOUT PROJECT + LIVE INTERACTIVE PLOTLY DASHBOARDS + GRADIO LAB
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'about':
     st.markdown("# 💡 Personalized TED Talks Recommendation System")
-    st.markdown("### End-to-End Machine Learning System, Full-Stack Architecture & QA Verification")
+    st.markdown("### End-to-End Machine Learning System, Live Catalog Analytics & Interactive AI Studio")
     st.markdown("**Author:** Ayush Gupta &nbsp;|&nbsp; **Program:** Springboard Internship Program &nbsp;|&nbsp; **Branch:** `student/Ayush29-svg`")
     st.markdown("---")
 
     about_t1, about_t2, about_t3, about_t4 = st.tabs([
-        "🚀 Overview & Architecture",
-        "🧠 ML Pipeline & Modules",
-        "📊 Benchmarks & EDA",
+        "🚀 Overview & Gradio Lab",
+        "📊 Live Catalog Graphs",
+        "🧠 ML Pipeline & Benchmarks",
         "⚙️ Setup & Deployment",
     ])
 
     with about_t1:
-        st.markdown("## 1. Executive Summary & Problem Formulation")
-        st.markdown("""
-        The **Personalized TED Talks Recommendation System** addresses the challenge of discovering relevant, high-impact ideas across an expansive catalog of **2,628 TED Talks**. In large-scale video platforms, users face choice overload and filter bubbles: pure keyword searches miss semantic concepts, while pure collaborative filtering suffers from cold-start sparsity.
-
-        This project delivers an end-to-end recommender system combining:
-        1. **Multi-Field TF-IDF Feature Engineering** over combined title, speaker occupation, topic tags, and descriptions (5,000-dimensional Content Soup) plus 8,000-dimensional transcripts.
-        2. **Latent Matrix Factorization via TruncatedSVD** (25 latent components) over 500 viewer personas and 17,311 interactions (98.68% matrix sparsity).
-        3. **Dynamic Hybrid Fusion Engine** blending content similarity and predicted collaborative user affinity:
-           $$\\text{Score}_{\\text{hybrid}} = \\alpha \\cdot \\text{Sim}_{\\text{content}} + (1 - \\alpha) \\cdot \\text{Rating}_{\\text{norm}}$$
-        4. **Semantic & Quote Vector Search Engine** resolving single keywords, natural language questions, and verbatim quotes.
-        5. **Firebase Authentication & Full-Stack Deployment** pairing **FastAPI** (`src/api.py`) with **TalkWise Streamlit UI** (`src/app.py`).
+        st.markdown("## 1. Executive Summary & Upgraded Architecture")
+        st.markdown(f"""
+        **TalkWise** recommends relevant ideas across an expanded catalog of **{len(df_talks):,} TED & TEDx Talks** (combining the primary TED archive, `mauropelucchi/tedx_dataset/update_2025`, and live `ted.com/talks/rss` updates through 2026):
+        1. **Multi-Field TF-IDF + 256-dim LSA Semantic Embeddings** for fast synonym-aware similarity & conceptual search.
+        2. **Real TED Watch-Next Graph (`ted_related_graph.json`)** boosting genuine TED curation (74.5% Recall@10 on real Watch-Next links).
+        3. **Collaborative Filtering (`TruncatedSVD`) + Live Online User Taste Re-Ranking** driven by saved talks, 1–5★ user ratings, and watched/hidden signals.
+        4. **Explainable Recommendations + Embedded Video Player + Live Plotly Charts + Gradio AI Studio**.
         """)
-
-        st.markdown("## 2. System Architecture & Workflow")
+        st.link_button("🤖 Launch Interactive Gradio AI Studio (`/gradio`) ↗", GRADIO_STUDIO_URL, type="primary")
         st.code("""
-  [ Raw Metadata (2,628) & Transcripts (2,542) ]
-                        │
-                        ▼
-        [ Data Preprocessing Pipeline ]
-        ├── Imputation (Title + Description fallback for 86 talks)
-        ├── Normalization (Spoken cue stripping & stopwords)
-        └── Content Soup (Title + Speaker + Occupation + Tags + Description)
-                        │
-                        ▼
-       [ Feature Engineering & Vectorization ]
-        ├── Content Soup TF-IDF (5,000 features, n-grams 1–2)
-        ├── Transcript TF-IDF (8,000 features)
-        ├── Semantic Search Vectorizer (8,000 features + quote boosting)
-        └── Sparse CSR Interaction Matrix (500 users × 2,628 talks)
-                        │
-                        ▼
-      [ Recommendation & Search Engines ]
-        ├── Content-Based Filtering (Cosine Similarity)
-        ├── Collaborative Filtering (TruncatedSVD, k=25)
-        ├── Hybrid Fusion (Dynamic Weighted Blending)
-        └── Semantic & Quote Vector Search
-                        │
-                        ▼
-    [ Full-Stack Deployment & QA Verification ]
-    ├── FastAPI Backend (src/api.py on port 8000, Swagger /docs)
-    ├── TalkWise Streamlit Client (src/app.py on port 8501)
-    └── Automated Pytest Suite (98 / 98 Passed across 11 modules)
+  [ Primary Archive (2,628) + tedx_2025 (4,465+) + Live TED RSS (2026) ]
+                                  │
+                                  ▼
+        [ Dual Feature Space & Ground-Truth Graph ]
+        ├── Sparse Content Soup TF-IDF (8,000 unigrams/bigrams)
+        ├── 256-dim L2-Normalized LSA Semantic Embeddings
+        ├── Real TED Related-Videos Graph (7,038 seed talks)
+        └── 500-User Interaction Sparse Matrix (TruncatedSVD)
+                                  │
+                                  ▼
+      [ Explainable Multi-Signal Recommender & Search ]
+      ├── Online User Profile Centroid + Hybrid Fusion
+      ├── Dual Lexical + LSA Semantic & Mood/Quote Search
+      └── Incremental Hot-Sync from Live TED.com RSS
+                                  │
+                                  ▼
+    [ Dual Interactive Web Frontends & REST API ]
+    ├── TalkWise Streamlit App (src/app.py on port 8501)
+    ├── Gradio AI & Semantic Map Lab (src/gradio_app.py at :8000/gradio)
+    └── FastAPI REST Backend + Firebase Auth (src/api.py on port 8000)
         """, language="text")
 
     with about_t2:
-        st.markdown("## Module-by-Module Technical Breakdown")
-        with st.expander("📁 Module 1: Data Collection & Catalog Profiling", expanded=True):
-            st.markdown("""
-            * **Metadata Archive (`ted_main.csv`)**: 2,628 talks spanning 17 fields (views, durations, publication dates, speaker professions, community ratings across 14 sentiments).
-            * **Verbatim Transcripts (`transcripts.csv`)**: 2,542 transcripts mapped by talk URL.
-            * **Catalog Diversity**: 2,228 unique speakers, 1,513 occupations, and 423 topic tags.
-            """)
-        with st.expander("🧹 Module 2: Data Preprocessing & Cleaning", expanded=True):
-            st.markdown("""
-            * **Missing Value Imputation**: 86 talks missing transcripts were imputed using title + description, preserving 100% catalog coverage.
-            * **Spoken Cue Normalization**: Stripped `(Laughter)`, `(Applause)`, `[Music]`, URLs, punctuation, and English stopwords.
-            * **Interaction Matrix**: 17,311 ratings across 500 viewer personas (`U0001`–`U0500`) with 98.68% sparsity.
-            """)
-        with st.expander("🔬 Module 3: Feature Engineering & Vectorization", expanded=True):
-            st.markdown("""
-            * **Content Soup TF-IDF**: Unigram + bigram vectorizer (`max_features=5,000`, `sublinear_tf=True`).
-            * **Transcript TF-IDF**: Deep vocabulary vectorizer (`max_features=8,000`).
-            * **Sparse CSR & Similarity Matrices**: Precomputed pairwise content cosine similarity for instant look-ups.
-            """)
-        with st.expander("⚙️ Module 4: Recommendation & Semantic Search", expanded=True):
-            st.markdown("""
-            * **Content-Based + TruncatedSVD + Hybrid Blending**: Excludes query item and watched talks, ranks monotonically.
-            * **Semantic & Quote Search**: Matches words, natural language questions, and famous quotes across talks.
-            """)
-        with st.expander("🔐 Module 5 & 6: Firebase Auth, FastAPI & Automated QA", expanded=True):
-            st.markdown("""
-            * **Authentication (`src/firebase_auth.py`, `src/auth_manager.py`)**: Supports Firebase Google Sign-In, Email/Password signup/login, and Password Reset links.
-            * **Automated Test Suite (`tests/`)**: **98 / 98 pytest tests passing** across 11 modular test files (`docs/TESTING_REPORT.md`).
-            """)
+        st.markdown("## Live Interactive Catalog & Timeline Analytics")
+        yearly = (
+            df_talks[df_talks['film_year'].between(2006, 2026)]
+            .groupby(['film_year', 'source'])
+            .size()
+            .reset_index(name='talks')
+        )
+        fig_yr = px.bar(
+            yearly, x="film_year", y="talks", color="source",
+            title=f"Live Catalog Growth by Release Year & Data Source ({len(df_talks):,} Total Talks)",
+            labels={"film_year": "Year", "talks": "Talks Count", "source": "Source"},
+            color_discrete_map={"ted_archive": "#0f172a", "tedx_2025": "#e62b1e", "live_rss": "#059669"},
+            template="plotly_white",
+        )
+        fig_yr.update_layout(barmode="stack", height=380, margin=dict(l=20, r=20, t=45, b=20))
+        st.plotly_chart(fig_yr, use_container_width=True)
+
+        g_c1, g_c2 = st.columns(2)
+        with g_c1:
+            sent_df = df_talks['dominant_sentiment'].value_counts().head(8).reset_index()
+            sent_df.columns = ['Sentiment', 'Talks']
+            fig_sn = px.pie(sent_df, names='Sentiment', values='Talks', hole=0.4, title="Catalog Emotional Tone Distribution", template="plotly_white")
+            fig_sn.update_layout(height=340, margin=dict(l=10, r=10, t=45, b=10))
+            st.plotly_chart(fig_sn, use_container_width=True)
+        with g_c2:
+            cat_series = df_talks['tags_string'].apply(get_primary_category).value_counts().reset_index()
+            cat_series.columns = ['Category', 'Talks']
+            fig_cat = px.bar(cat_series.iloc[::-1], x='Talks', y='Category', orientation='h', color='Talks', color_continuous_scale=['#fca5a5', '#e62b1e'], title="Talks Across Core Topics", template="plotly_white")
+            fig_cat.update_layout(height=340, margin=dict(l=10, r=10, t=45, b=10), coloraxis_showscale=False)
+            st.plotly_chart(fig_cat, use_container_width=True)
 
     with about_t3:
-        st.markdown("## Model Evaluation & Benchmark Results")
+        st.markdown("## Model Evaluation & Ground-Truth Benchmarks")
+        eval_sum_path = os.path.join(BASE_DIR, 'evaluation_reports', 'evaluation_summary.json')
+        eval_summary = {}
+        if os.path.exists(eval_sum_path):
+            import json as _json
+            with open(eval_sum_path, 'r') as ef:
+                eval_summary = _json.load(ef)
+
         col_m1, col_m2, col_m3, col_m4 = st.columns(4)
-        col_m1.metric("Collaborative RMSE", "0.7201")
-        col_m2.metric("Matrix Sparsity", "98.68%")
-        col_m3.metric("QA Test Suite", "98 / 98", "100% Pass")
-        col_m4.metric("Catalog Size", f"{len(df_talks):,} talks")
+        col_m1.metric("Collaborative RMSE", f"{eval_summary.get('CF_Test_RMSE', 0.7174):.4f}")
+        col_m2.metric("Real TED Recall@10", f"{eval_summary.get('Real_TED_Related_Recall_at_10', 0.7448) * 100:.1f}%")
+        col_m3.metric("Catalog Size", f"{len(df_talks):,}")
+        col_m4.metric("Real Precision@10", f"{eval_summary.get('Real_TED_Related_Precision_at_10', 0.3707) * 100:.1f}%")
 
         csv_eval = os.path.join(BASE_DIR, 'evaluation_reports', 'model_comparison_metrics.csv')
         if os.path.exists(csv_eval):
-            st.markdown("#### Comparative Ranking Quality Across Recommendation Strategies")
-            st.dataframe(pd.read_csv(csv_eval), use_container_width=True)
-
-        plot_c1, plot_c2 = st.columns(2)
-        p1 = os.path.join(BASE_DIR, 'evaluation_reports', 'precision_recall_comparison.png')
-        p2 = os.path.join(BASE_DIR, 'evaluation_reports', 'ndcg_map_comparison.png')
-        if os.path.exists(p1):
-            plot_c1.image(p1, caption="Precision@K & Recall@K Comparison Curves")
-        if os.path.exists(p2):
-            plot_c2.image(p2, caption="NDCG@10 & MAP@10 Ranking Accuracy")
-
-        p3 = os.path.join(BASE_DIR, 'evaluation_reports', 'recommendation_tradeoffs_analysis.png')
-        if os.path.exists(p3):
-            st.image(p3, caption="Trade-off Radar: Cold Start, Personalization, Serendipity, and Explainability")
-
-        st.markdown("#### Exploratory Data Analysis Highlights")
-        eda_c1, eda_c2 = st.columns(2)
-        eda1 = os.path.join(BASE_DIR, 'eda_visualizations', 'talk_duration_distribution.png')
-        eda2 = os.path.join(BASE_DIR, 'eda_visualizations', 'top_25_tags_distribution.png')
-        if os.path.exists(eda1):
-            eda_c1.image(eda1, caption="Talk Duration Distribution (Clustered at 14–18 mins)")
-        if os.path.exists(eda2):
-            eda_c2.image(eda2, caption="Top 25 Topic Tags Frequency Distribution")
+            eval_table = pd.read_csv(csv_eval)
+            fig_eval = px.line(
+                eval_table, x="K", y="NDCG@K", color="Model", markers=True,
+                title="Live Offline NDCG@K Curve Across Models",
+                template="plotly_white",
+            )
+            fig_eval.update_layout(height=340, margin=dict(l=20, r=20, t=45, b=20))
+            st.plotly_chart(fig_eval, use_container_width=True)
+            st.dataframe(eval_table, use_container_width=True)
 
     with about_t4:
         st.markdown("## Local Execution & Cloud Deployment")
         st.code("""
-# 1. Clone the repository and switch to student branch
+# 1. Clone and install dependencies
 git clone https://github.com/springboardmentor620-ai/personalized-ted-talks-recommender.git
 cd personalized-ted-talks-recommender
 git checkout student/Ayush29-svg
-
-# 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Run the 98-test automated pytest suite
+# 2. Refresh live TED Talks & retrain models
+python src/run_pipeline.py
+
+# 3. Run the automated pytest suite
 python -m pytest tests/ -v
 
-# 4. Launch Unified FastAPI Backend + TalkWise Streamlit Frontend
+# 4. Launch Full Stack (FastAPI :8000 + Gradio Lab :8000/gradio + Streamlit :8501)
 python src/run_system.py
         """, language="bash")
-        st.info("Cloud Deployment: Push to GitHub and deploy `src/app.py` directly on Streamlit Community Cloud (share.streamlit.io), or pair `src/api.py` on Render/Railway with authorized domains configured in Firebase Console.")

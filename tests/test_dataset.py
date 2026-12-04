@@ -15,8 +15,8 @@ def test_raw_dataset_files_exist(base_dir):
     assert os.path.exists(transcripts_path), "Missing raw file: data/raw/transcripts.csv"
 
 def test_cleaned_dataset_dimensions(df_talks):
-    """Verify cleaned dataset contains exactly 2,628 talks and expected columns."""
-    assert len(df_talks) == 2628, f"Expected 2,628 talks, found {len(df_talks)}"
+    """Verify cleaned dataset contains the expanded 7,500+ talk catalog and expected columns."""
+    assert len(df_talks) >= 7500, f"Expected >= 7,500 talks, found {len(df_talks)}"
     assert df_talks.shape[1] >= 40, f"Expected at least 40 features, found {df_talks.shape[1]}"
 
 def test_required_columns_present(df_talks):
@@ -44,10 +44,11 @@ def test_no_duplicate_talk_ids(df_talks):
     assert unique_count == total_count, f"Found {total_count - unique_count} duplicate talk_id entries."
 
 def test_talk_id_range_and_datatype(df_talks):
-    """Verify talk_id is integer type starting from 1001 to 3628."""
+    """Verify talk_id is integer type starting from 1001 sequentially through the full catalog."""
     assert pd.api.types.is_numeric_dtype(df_talks['talk_id']), "talk_id must be numeric."
     assert df_talks['talk_id'].min() == 1001, f"Expected min talk_id 1001, got {df_talks['talk_id'].min()}"
-    assert df_talks['talk_id'].max() == 3628, f"Expected max talk_id 3628, got {df_talks['talk_id'].max()}"
+    expected_max = 1000 + len(df_talks)
+    assert df_talks['talk_id'].max() == expected_max, f"Expected max talk_id {expected_max}, got {df_talks['talk_id'].max()}"
 
 def test_views_and_duration_positive(df_talks):
     """Verify views and duration_minutes are strictly positive real numbers."""

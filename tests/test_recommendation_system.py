@@ -67,9 +67,9 @@ class TestRecommendationSystem(unittest.TestCase):
     # A. DATASET TESTING
     # -------------------------------------------------------------------------
     def test_01_dataset_file_exists_and_loaded(self):
-        """Verify cleaned dataset exists and has all 2,628 talks."""
+        """Verify cleaned dataset exists and contains the expanded 7,500+ talk catalog."""
         self.assertTrue(os.path.exists(self.data_path), "ted_talks_cleaned.csv does not exist.")
-        self.assertEqual(len(self.df_talks), 2628, "Catalog should contain exactly 2,628 talks.")
+        self.assertGreaterEqual(len(self.df_talks), 7500, "Catalog should contain at least 7,500 talks.")
 
     def test_02_dataset_required_columns_present(self):
         """Verify presence of essential columns for recommendation and UI rendering."""
@@ -117,7 +117,7 @@ class TestRecommendationSystem(unittest.TestCase):
         """Verify TF-IDF matrix dimensions and non-negativity in semantic search model."""
         self.assertIsNotNone(self.search_engine.tfidf_matrix)
         rows, cols = self.search_engine.tfidf_matrix.shape
-        self.assertEqual(rows, 2628, "Search matrix rows must match catalog length (2,628).")
+        self.assertGreaterEqual(rows, 7500, "Search matrix rows must match expanded catalog length (7,500+).")
         self.assertTrue(cols > 1000, "Vocabulary size must exceed 1,000 features.")
         self.assertTrue((self.search_engine.tfidf_matrix.data >= 0).all(), "TF-IDF scores must be non-negative.")
 

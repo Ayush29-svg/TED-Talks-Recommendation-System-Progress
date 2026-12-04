@@ -36,9 +36,10 @@ def is_api_healthy(url="http://127.0.0.1:8000/health", timeout=2):
 def start_backend():
     """Start the FastAPI backend server with Uvicorn bound to both 127.0.0.1 and ::1."""
     print("=" * 65)
-    print("🚀 Starting FastAPI Backend REST API Server...")
+    print("🚀 Starting FastAPI Backend + Gradio AI Studio...")
     print(f"📍 API will be available at: http://localhost:{API_PORT}")
     print(f"📖 Swagger Documentation:   http://localhost:{API_PORT}/docs")
+    print(f"🤖 Gradio AI Studio:        http://localhost:{API_PORT}/gradio")
     print("=" * 65)
     env = os.environ.copy()
     env["API_PORT"] = str(API_PORT)

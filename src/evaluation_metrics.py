@@ -31,9 +31,24 @@ PROCESSED_DATA_DIR = os.path.join(BASE_DIR, 'data', 'processed')
 MODELS_DIR = os.path.join(BASE_DIR, 'models')
 REPORTS_DIR = os.path.join(BASE_DIR, 'evaluation_reports')
 
-# Import custom model classes so unpickling resolves cleanly
-sys.path.append(os.path.join(BASE_DIR, 'src'))
-from recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
+# Ensure both BASE_DIR and src/ resolve cleanly regardless of invocation path
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+SRC_DIR = os.path.join(BASE_DIR, 'src')
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
+
+try:
+    from src.recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
+except ImportError:
+    from recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
+
+
+class _SafeModelUnpickler(pickle.Unpickler):
+    def find_class(self, module, name):
+        if module in ('__main__', 'recommendation_engine'):
+            module = 'src.recommendation_engine'
+        return super().find_class(module, name)
 
 sns.set_theme(style='whitegrid', font='sans-serif')
 plt.rcParams['font.sans-serif'] = 'Arial'
@@ -102,7 +117,7 @@ def run_evaluation_suite(k_values=(5, 10, 15, 20)):
     df_interactions = pd.read_csv(interactions_csv)
     
     with open(models_file, 'rb') as f:
-        saved_models = pickle.load(f)
+        saved_models = _SafeModelUnpickler(f).load()
         
     content_model = saved_models['content_model']
     cf_model = saved_models['cf_model']
@@ -114,7 +129,10 @@ def run_evaluation_suite(k_values=(5, 10, 15, 20)):
     
     # Positive relevant items: rating >= 4
     test_relevant = test_df[test_df['rating'] >= 4].groupby('user_id')['talk_id'].apply(set).to_dict()
-    test_ratings_map = test_df.groupby('user_id').apply(lambda g: dict(zip(g['talk_id'], g['rating']))).to_dict()
+    test_ratings_map = {
+        uid: dict(zip(grp['talk_id'], grp['rating']))
+        for uid, grp in test_df.groupby('user_id')
+    }
     train_user_history = train_df.groupby('user_id')['talk_id'].apply(list).to_dict()
     
     test_users = [u for u in test_relevant.keys() if len(test_relevant[u]) >= 2 and u in train_user_history]
@@ -190,20 +208,38 @@ def run_evaluation_suite(k_values=(5, 10, 15, 20)):
     eval_df.to_csv(eval_csv_path, index=False)
     logging.info(f"Model comparison metrics saved to {eval_csv_path}")
     
-    # 5. Rating Prediction Accuracy (CF)
+    # 5. Rating Prediction Accuracy (CF) & Real TED Related-Videos Benchmark
     test_actuals = test_df['rating'].values
     test_preds = [cf_model.predict_rating(row['user_id'], row['talk_id']) for _, row in test_df.iterrows()]
     cf_rmse = root_mean_squared_error(test_actuals, test_preds)
     cf_mae = mean_absolute_error(test_actuals, test_preds)
-    
+
+    # Real TED.com Watch-Next Ground Truth Evaluation (300 seed talks)
+    real_rel_prec10, real_rel_rec10 = [], []
+    graph_path = os.path.join(PROCESSED_DATA_DIR, 'ted_related_graph.json')
+    if os.path.exists(graph_path):
+        with open(graph_path, 'r', encoding='utf-8') as gf:
+            raw_g = json.load(gf)
+        seed_keys = [int(k) for k, v in raw_g.items() if len(v) >= 3][:300]
+        for stid in seed_keys:
+            gt = set(int(x) for x in raw_g[str(stid)])
+            recs = content_model.recommend_by_talk_id(stid, top_n=10)
+            if not recs.empty:
+                pred_ids = [int(x) for x in recs['talk_id'].values]
+                real_rel_prec10.append(precision_at_k(pred_ids, gt, k=10))
+                real_rel_rec10.append(recall_at_k(pred_ids, gt, k=10))
+
     rating_metrics = {
         'CF_Test_RMSE': round(float(cf_rmse), 4),
         'CF_Test_MAE': round(float(cf_mae), 4),
         'Evaluated_Users_Count': len(test_users),
+        'Catalog_Size': int(len(df_talks)),
+        'Real_TED_Related_Precision_at_10': round(float(np.mean(real_rel_prec10)), 4) if real_rel_prec10 else 0.0,
+        'Real_TED_Related_Recall_at_10': round(float(np.mean(real_rel_rec10)), 4) if real_rel_rec10 else 0.0,
         'Top_Model_Selected': 'Hybrid Engine',
         'Model_Selection_Rationale': (
-            'The Hybrid Engine delivers superior ranking quality (highest NDCG@10 and MAP@10) '
-            'by resolving content cold-starts while leveraging collaborative latent factors.'
+            'The Hybrid Engine blends TF-IDF + 256-dim LSA semantic embeddings, real TED Watch-Next links, '
+            'and TruncatedSVD collaborative factors for accurate cold-start and personalized ranking.'
         )
     }
     

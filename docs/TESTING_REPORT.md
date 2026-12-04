@@ -4,8 +4,8 @@
 **Author:** Ayush Gupta  
 **Branch:** `student/Ayush29-svg`  
 **Test Framework:** `pytest 9.2.0` with `pytest-cov 7.1.0`  
-**Total Automated Tests:** **98 tests across 11 modular test files**  
-**Overall Test Pass Rate:** **100% (98 Passed, 0 Failed, 0 Errors)**  
+**Total Automated Tests:** **104 tests across 12 modular test files**  
+**Overall Test Pass Rate:** **100% (104 Passed, 0 Failed, 0 Errors)**  
 
 ---
 
@@ -50,49 +50,51 @@ tests\test_vectorization.py ........                                     [100%]
 
 | Test Suite Module | Target Scope | Tests | Passed | Failed | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| `tests/test_dataset.py` | Dataset completeness, schema, zero critical nulls, unique IDs | 8 | 8 | 0 | **PASS** |
+| `tests/test_dataset.py` | Expanded 7,886-talk catalog integrity, schema, unique IDs | 8 | 8 | 0 | **PASS** |
 | `tests/test_preprocessing.py` | Stage cues, URL stripping, stop words, transcript imputation | 9 | 9 | 0 | **PASS** |
-| `tests/test_vectorization.py` | TF-IDF matrices, vocabulary limits, sparsity, non-negativity | 8 | 8 | 0 | **PASS** |
-| `tests/test_recommendation.py` | Content, Collaborative SVD, Hybrid blending, self-exclusion | 9 | 9 | 0 | **PASS** |
+| `tests/test_vectorization.py` | TF-IDF (8,000) & LSA (256) matrices, sparsity, bounds | 8 | 8 | 0 | **PASS** |
+| `tests/test_recommendation.py` | Content, SVD CF, Hybrid blending, self-exclusion | 9 | 9 | 0 | **PASS** |
 | `tests/test_similarity.py` | Cosine similarity bounds $[0, 1]$, symmetry, monotonicity | 5 | 5 | 0 | **PASS** |
 | `tests/test_edge_cases.py` | Invalid IDs, empty titles, unseen users, extreme top-$N$ | 7 | 7 | 0 | **PASS** |
 | `tests/test_evaluation.py` | Precision@K, Recall@K, MAP@K, NDCG@K ranking metrics | 4 | 4 | 0 | **PASS** |
 | `tests/test_firebase_auth.py` | Firebase ID token verification, Google OAuth flow, password reset | 9 | 9 | 0 | **PASS** |
+| `tests/test_live_and_gradio.py` | Live TED RSS sync, online taste profile, Gradio Studio & `/gradio` | 6 | 6 | 0 | **PASS** |
 | `tests/test_api.py` | FastAPI endpoints, health check, catalog paging, recommendations | 10 | 10 | 0 | **PASS** |
 | `tests/test_streamlit.py` | User auth, SHA-256 salted hashing, favorites, semantic search | 8 | 8 | 0 | **PASS** |
 | `tests/test_recommendation_system.py` | End-to-end regression test suite | 21 | 21 | 0 | **PASS** |
-| **Total** | **Comprehensive System Verification** | **98** | **98** | **0** | **100% PASS** |
+| **Total** | **Comprehensive System Verification** | **104** | **104** | **0** | **100% PASS** |
 
 ---
 
 ## 3. Detailed Phase-by-Phase Testing Activities
 
 ### Phase 1: Complete Project Audit
-Prior to automated testing, the complete codebase was audited:
-1. **Catalog Inventory**: 2,628 talks in `ted_main.csv` merged with 2,542 transcripts in `transcripts.csv` (86 missing transcripts successfully imputed using talk title and editorial description).
-2. **Interaction Benchmark**: 17,311 implicit and explicit viewing records across 500 synthetic personas (`U0001`–`U0500`) with 98.68% matrix sparsity.
+Prior to automated testing, the expanded catalog and artifacts were audited:
+1. **Catalog Inventory**: **7,886 unique talks** merging the 2,628 archive talks (`ted_main.csv` / `transcripts.csv`), `mauropelucchi/tedx_dataset` (`update_2025`), and live official TED RSS releases, plus 7,038 TED Watch-Next seed graphs (`ted_related_graph.json`).
+2. **Interaction Benchmark**: **22,059** ratings across 500 user profiles (`U0001`–`U0500`).
 3. **Model Artifacts**:
-   - `models/feature_artifacts.pkl`: Precomputed TF-IDF vectorizers, CSR interaction matrices, and content similarity matrix.
-   - `models/recommendation_models.pkl`: Serialized `ContentBasedRecommender`, `CollaborativeFilteringRecommender` (TruncatedSVD, $k=25$), and `HybridRecommender` ($\alpha=0.6$).
-   - `models/search_model.pkl`: Compact 8.8 MB semantic and quote vector search engine.
+   - `models/feature_artifacts.pkl` (~19.7 MB): Precomputed TF-IDF vectorizers (`soup_matrix`, `transcript_matrix`, `tags_matrix`), CSR interaction matrices, and 256-dim `float16` LSA embeddings.
+   - `models/recommendation_models.pkl` (~33.2 MB): Serialized `ContentBasedRecommender` (TF-IDF + LSA + Watch-Next graph), `CollaborativeFilteringRecommender` (`TruncatedSVD`, `k=25`, Test RMSE `0.7174`, MAE `0.5929`), and `HybridRecommender` (`alpha=0.65`, Watch-Next Recall@10 `0.7448`, Precision@10 `0.3707`).
+   - `models/search_model.pkl` (~24.1 MB): Dual TF-IDF (`10,000` features) + 192-dim LSA semantic and quote search engine.
 
 ### Phase 2: Dataset Testing (`tests/test_dataset.py`)
-- **Raw File Verification**: Both `data/raw/ted_main.csv` and `data/raw/transcripts.csv` exist and load cleanly.
-- **Catalog Dimensions**: Exactly 2,628 talks with 43 feature columns in `ted_talks_cleaned.csv`.
-- **Primary Key Uniqueness**: `talk_id` values are strictly unique integers running sequentially from 1001 to 3628 (`nunique() == 2628`).
+- **Raw File Verification**: `data/raw/ted_main.csv`, `data/raw/transcripts.csv`, `data/raw/tedx_2025/*.csv`, and `data/raw/ted_rss_live.csv` exist and load cleanly.
+- **Catalog Dimensions**: 7,886 talks with 40+ engineered and metadata columns in `ted_talks_cleaned.csv`.
+- **Primary Key Uniqueness**: `talk_id` values are strictly unique integers running sequentially from `1001` to `8886` (`1000 + len(df_talks)`).
 - **Null Value Constraints**: 0 missing values across critical operational fields (`talk_id`, `title`, `main_speaker`, `content_soup`, `cleaned_title`, `clean_speaker`).
 - **Metric Validity**: Views and durations are strictly positive real numbers (`views > 0`, `duration_minutes > 0`).
-- **Interaction Matrix Integrity**: All 17,311 user ratings strictly fall within the $[1, 5]$ star scale across 500 distinct user IDs.
+- **Interaction Matrix Integrity**: User ratings strictly fall within $[1, 5]$ across 500 distinct user IDs.
 
 ### Phase 3: Data Preprocessing & Vectorization Testing
 - **Spoken Stage Cue Removal**: Regex patterns cleanly excise audience artifacts like `(Laughter)` and `[Applause]` from transcripts without corrupting adjacent speech.
 - **URL & Noise Stripping**: Web links (`http://...`, `www...`) and punctuation are excised while preserving valid alphanumeric tokens.
-- **Transcript Imputation Integrity**: All 86 talks without raw transcripts were verified to have non-empty imputed text derived from their title and summary.
+- **Transcript Imputation Integrity**: Talks without raw transcripts have non-empty imputed text derived from title and description.
 - **Content Soup Synthesis**: Normalized title, speaker name, occupation, topic tags, and description are concatenated into a unified metadata string.
-- **TF-IDF Feature Matrices**:
-  - `soup_matrix`: Shape $(2628, 5000)$, sublinear term frequency scaling enabled, English stop words removed.
-  - `transcript_matrix`: Shape $(2628, 8000)$, capturing deep transcript discourse.
-  - Matrix sparsity verified at $>95\%$, with strictly non-negative weights in $[0.0, 1.0]$. Zero NaNs or Infs.
+- **TF-IDF & LSA Feature Matrices**:
+  - `soup_matrix`: Shape $(7886, 8000)$, sublinear term frequency scaling enabled, English stop words removed.
+  - `transcript_matrix`: Shape $(7886, 8000)$, capturing deep transcript discourse.
+  - `lsa_embeddings`: Shape $(7886, 256)$ in compact `float16`.
+  - Matrix sparsity verified at $>95\%$, with strictly non-negative TF-IDF weights in $[0.0, 1.0]$. Zero NaNs or Infs.
   - Unseen and empty strings transform gracefully to all-zero vectors without exception.
 
 ### Phase 4: Recommendation Engine & Similarity Testing
@@ -204,15 +206,15 @@ Core production modules (`api.py`, `auth_manager.py`, `recommendation_engine.py`
 
 ## 8. Instructions to Reproduce the Test Suite
 
-To execute the complete 89-test automated test suite:
+To execute the complete 104-test automated test suite:
 
 ```powershell
 # Navigate to project root
 cd C:\Drivers\personalized-ted-talks-recommender
 
 # Run all modular tests with verbose output
-python -m pytest tests/ -v
+python -B -m pytest tests/ -p no:cacheprovider -v
 
 # Run with coverage report
-python -m pytest tests/ --cov=src --cov-report=term-missing
+python -B -m pytest tests/ -p no:cacheprovider --cov=src --cov-report=term-missing
 ```

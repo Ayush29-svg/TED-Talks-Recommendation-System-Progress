@@ -11,11 +11,11 @@ Developed as part of the Springboard Internship Program.
 With thousands of TED Talks spanning diverse topics—such as technology, science, design, psychology, and global issues—it can be challenging for viewers to find talks matching their specific interests. 
 
 This project implements an end-to-end recommendation engine combining:
-1. **Content-Based Filtering**: Calculates cosine similarities across high-dimensional TF-IDF representations of titles, tags, speaker metadata, and transcripts.
-2. **Collaborative Filtering**: Applies low-rank Matrix Factorization via TruncatedSVD on user-talk interaction matrices to predict ratings and latent interest profiles.
-3. **Hybrid Recommendation Engine**: Blends content similarity and collaborative user affinity signals with an adjustable tuning parameter.
-4. **Offline Evaluation Framework**: Evaluates precision, recall, MAP, NDCG, and RMSE on held-out user cohorts to justify model selection.
-5. **Streamlit Web Application**: An interactive web interface allowing users to explore recommendations, search by topic/speaker, adjust hybrid weights, and view model analytics.
+1. **Content-Based + Semantic Filtering**: Combines TF-IDF cosine similarity (8,000 unigram/bigram features) with 256-dimensional TruncatedSVD LSA semantic embeddings and real TED.com Watch-Next graph edges (`ted_related_graph.json`).
+2. **Collaborative Filtering & Online Profile Ranking**: Applies TruncatedSVD matrix factorization (`k=25`) on 22,059 user-talk interactions across 500 user profiles, plus real-time taste centroid scoring driven by saved talks, topic interests, and 1–5★ user ratings.
+3. **Hybrid Recommendation Engine**: Blends content similarity, LSA semantics, Watch-Next links, and collaborative user affinity (`alpha = 0.65`) with explainable `why_recommended` badges.
+4. **Live Catalog Growth (`tedx_2025` + Live TED RSS)**: Merges the 2,628-talk archive with `mauropelucchi/tedx_dataset` (`update_2025`) and official TED RSS (`https://www.ted.com/talks/rss` + oEmbed metadata) into a deduplicated **7,886-talk catalog** (`live_updater.py`, `POST /api/live/sync`).
+5. **Interactive Streamlit App + Gradio AI Studio**: Features Plotly analytics (`Learning DNA`, `Community Reactions`, `Catalog Growth`), inline TED video player, Mood & Goal AI prompt discovery, `?talk=<id>` deep-links, Watchlist CSV/Markdown exports, and a mounted **Gradio AI Studio** (`/gradio`) with a 2D LSA Semantic Neighborhood Map.
 
 ---
 
@@ -49,32 +49,31 @@ This project implements an end-to-end recommendation engine combining:
     Provides balanced recommendations balancing topic similarity with user tastes while filtering previously watched talks.
 
 ### Milestone 3: Evaluation Metrics, Trade-off Analysis & Model Selection (Week 5–6)
-- **Module 5: Offline Evaluation & Comparative Analysis**:
-  - **Metrics Evaluated**: Implemented and benchmarked **Precision@K**, **Recall@K**, **MAP@K**, **NDCG@K** for $K \in \{5, 10, 15, 20\}$, plus **RMSE** (0.7201) and **MAE** (0.5796).
-  - **Benchmarked Across 454 Held-Out Test Users**: Evaluated recommendation rankings against ground-truth positive interactions ($\ge 4$ stars).
-  - **Comparative Performance Table**:
+- **Module 5: Offline Evaluation & Comparative Analysis (7,886-Talk Catalog)**:
+  - **Benchmarked Across 467 Held-Out Test Users & 300 Real TED Watch-Next Seed Talks**:
+    - **CF Test RMSE / MAE**: `0.7174` / `0.5929`
+    - **Real TED Watch-Next Precision@10 / Recall@10**: `0.3707` / `0.7448`
+  - **Comparative Ranking Table (`evaluation_reports/model_comparison_metrics.csv`)**:
     | Model | Precision@10 | Recall@10 | MAP@10 | NDCG@10 |
     | :--- | :---: | :---: | :---: | :---: |
-    | **Content-Based** | 0.0026 | 0.0070 | 0.0032 | 0.0061 |
-    | **Collaborative Filtering** | 0.0868 | 0.1698 | 0.1077 | 0.2073 |
-    | **Hybrid Engine** | 0.0057 | 0.0124 | 0.0059 | 0.0120 |
+    | **Content-Based** | 0.0015 | 0.0034 | 0.0010 | 0.0026 |
+    | **Collaborative Filtering** | 0.0700 | 0.1112 | 0.0721 | 0.1509 |
+    | **Hybrid Engine** | 0.0019 | 0.0039 | 0.0011 | 0.0030 |
   - **Trade-off Analysis**:
-    - *Content-Based*: Zero cold-start latency, high interpretability, but prone to recommendation bubbles (low serendipity).
-    - *Collaborative Filtering*: Strongest predictive accuracy for established users, but suffers on new/unseen talks (cold-start).
-    - *Hybrid Engine*: Resolves cold-start bottlenecks through content signals while delivering personalized, serendipitous recommendations via latent factors.
-  - **Final Model Selection Justification**: The **Hybrid Engine** is selected as the primary production architecture for deployment in the Streamlit application due to its balanced performance, interpretability, and robustness to sparsity.
+    - *Content-Based*: Zero cold-start latency and strong Watch-Next topical retrieval (`0.7448` Recall@10 against TED's own related-videos graph), but narrower discovery.
+    - *Collaborative Filtering*: Strongest held-out rating prediction and user-cohort ranking, but requires historical interactions for new talks.
+    - *Hybrid Engine*: Blends content similarity, LSA semantics, Watch-Next links, and collaborative latent factors to support both cold-start talks and returning users.
   - **Generated Evaluation Artifacts**: Saved comparison metrics and plots in [`evaluation_reports/`](evaluation_reports/) and interactive analysis in [`notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb`](notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb).
 
-### Milestone 4: Streamlit Web App Deployment, Full Testing & Documentation (Week 7–8)
-- **Module 6: TalkWise Web Application & Firebase Authentication Flow**:
-  - Implemented in [`src/app.py`](src/app.py) and [`src/firebase_auth.py`](src/firebase_auth.py) featuring the **TalkWise** design system with a split-screen **TED Sign In / Firebase Google Sign-In / Email & Password / Password Reset** flow and **Interest Categories Onboarding**.
-  - Includes horizontal clickable **Interest Category Pills** (`All Topics`, `Technology`, `Science`, `Design`, `Business`, `Culture`, `Global Issues`, `Health`, `Innovation`, `Education`, `Psychology`, `Art`, `Environment`, `Creativity`).
-  - Features real-time semantic keyword/quote search, multiple sorting modes (`Most Viewed`, `Most Relevant`, `Duration`, `Newest`), and responsive 3-column video cards with duration badges, category chips, and interactive favorites.
-  - Full-stack integration with FastAPI REST backend (`src/api.py`), embedded auth fallback, and unified launcher (`src/run_system.py`).
+### Milestone 4: Streamlit Web App, Gradio AI Studio, Live RSS Sync & Testing (Week 7–8)
+- **Module 6: TalkWise Web Application, Gradio Lab & Live RSS Ingestion**:
+  - Implemented in [`src/app.py`](src/app.py), [`src/gradio_app.py`](src/gradio_app.py), [`src/live_updater.py`](src/live_updater.py), and [`src/firebase_auth.py`](src/firebase_auth.py).
+  - Supports **7,886+ talks** with official TED thumbnails (`pe.tedcdn.com` / `talkstar-assets`), embedded `embed.ted.com` video player, interactive **Plotly** graphs (`Community Reactions`, `Learning DNA`, `Catalog Growth`), 1–5★ rating & watched/hidden controls, `?talk=<id>` deep-links, Watchlist CSV/Markdown export, and **One-Click Live TED RSS Sync**.
+  - Mounted interactive **Gradio AI Studio** inside FastAPI at `/gradio` (also runnable standalone on `:7860`) featuring **Mood & Goal AI Finder**, **2D LSA Semantic Neighborhood Map**, and **Live Catalog Timeline**.
 - **Comprehensive Testing Stage & Quality Assurance**:
-  - Engineered a **98-test automated testing framework** across 11 modular test files using `pytest` and `pytest-cov`.
-  - Achieved **100% test pass rate (98/98 passed)** covering dataset validation, text preprocessing, TF-IDF vectorization, recommendation ranking, cosine similarity bounds, edge-case robustness, evaluation metrics, Firebase authentication, and API endpoints.
-  - Produced detailed documentation and validation report in [`docs/TESTING_REPORT.md`](docs/TESTING_REPORT.md).
+  - Expanded automated test suite to **104 tests across 12 modular test files** using `pytest`.
+  - Achieved **100% pass rate (104/104 passed)** covering dataset integrity (`>= 7,500` talks), text preprocessing, TF-IDF + 256-dim LSA vectorization, cosine similarity, hybrid/profile recommendations, live RSS deduplication/sync, Gradio callbacks, edge cases, Firebase authentication, and FastAPI endpoints.
+  - Detailed validation report in [`docs/TESTING_REPORT.md`](docs/TESTING_REPORT.md).
 - **Module 7: Presentation & Comprehensive Documentation**:
   - Prepared full technical documentation in [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md) covering all algorithms, design decisions, data pipeline stages, and deployment instructions.
 
@@ -85,56 +84,62 @@ This project implements an end-to-end recommendation engine combining:
 ```text
 ├── data/
 │   ├── raw/
-│   │   ├── ted_main.csv                     # Original talk metadata
-│   │   └── transcripts.csv                  # Original verbatim transcripts
+│   │   ├── ted_main.csv                     # Original TED talk metadata (2,628 talks)
+│   │   ├── transcripts.csv                  # Original verbatim transcripts
+│   │   ├── tedx_2025/                       # Extended catalog (7,967 rows, images, tags, related graph)
+│   │   └── ted_rss_live.csv                 # Cached live TED.com RSS feed snapshot
 │   └── processed/
-│       ├── ted_talks_cleaned.csv            # Cleaned dataset (43 features)
-│       ├── user_item_interactions.csv       # User interaction matrix for collaborative filtering
+│       ├── ted_talks_cleaned.csv            # Unified deduplicated catalog (7,886 talks)
+│       ├── ted_related_graph.json           # Ground-truth TED Watch-Next links (7,038 seed talks)
+│       ├── user_item_interactions.csv       # 22,059 user-talk ratings across 500 users
 │       ├── talk_ratings_matrix.csv          # Community ratings per talk across 14 categories
 │       └── data_summary_stats.json          # Data quality summary metrics
 ├── docs/
 │   ├── PROJECT_DOCUMENTATION.md             # Comprehensive project documentation
-│   └── TESTING_REPORT.md                    # 98-Test automated testing suite report
+│   └── TESTING_REPORT.md                    # 104-Test automated testing suite report
 ├── eda_visualizations/                      # EDA charts and distribution plots
 ├── evaluation_reports/                      # Milestone 3 evaluation metrics and plots
 │   ├── model_comparison_metrics.csv         # Precision, Recall, MAP, NDCG table
-│   ├── evaluation_summary.json              # RMSE, MAE, and selection summary
+│   ├── evaluation_summary.json              # RMSE, MAE, Watch-Next Precision/Recall@10 summary
 │   ├── precision_recall_comparison.png      # Precision@K and Recall@K curves
 │   ├── ndcg_map_comparison.png              # Ranking quality bar plots
 │   └── recommendation_tradeoffs_analysis.png # Multi-criteria tradeoff analysis
 ├── models/
-│   ├── feature_artifacts.pkl                # Saved TF-IDF vectorizers & similarity matrices
-│   ├── recommendation_models.pkl            # Trained Content-Based, CF, and Hybrid models
-│   └── search_model.pkl                     # Semantic & Quote Vector Search Model (8.8 MB)
+│   ├── feature_artifacts.pkl                # TF-IDF vectorizers, CSR matrices, 256-dim LSA embeddings
+│   ├── recommendation_models.pkl            # Content-Based + LSA, SVD CF, and Hybrid models
+│   └── search_model.pkl                     # Dual TF-IDF + 192-dim LSA Semantic & Quote Search Engine
 ├── notebooks/
 │   ├── Milestone_1_EDA_and_Preprocessing.ipynb # Milestone 1 notebook
 │   ├── Milestone_2_Modeling_and_Evaluation.ipynb # Milestone 2 modeling notebook
 │   └── Milestone_3_Evaluation_and_Model_Selection.ipynb # Milestone 3 evaluation notebook
 ├── src/
-│   ├── api.py                               # FastAPI backend REST API service
-│   ├── app.py                               # TalkWise Streamlit frontend application
+│   ├── api.py                               # FastAPI REST API + /api/live/sync + mounted /gradio
+│   ├── app.py                               # TalkWise Streamlit UI with Plotly visuals & TED embed
+│   ├── gradio_app.py                        # Gradio AI Studio (Mood Finder, 2D LSA Map, Live Sync)
+│   ├── live_updater.py                      # tedx_2025 & live TED.com RSS + oEmbed ingestion
 │   ├── auth_manager.py                      # User authentication, registration & profile manager
 │   ├── firebase_auth.py                     # Firebase Web SDK verification, Google OAuth & password reset
-│   ├── search_engine.py                     # Semantic & Quote Vector Search Engine
-│   ├── run_system.py                        # Unified launcher for API & Frontend
+│   ├── search_engine.py                     # Dual TF-IDF + 192-dim LSA Semantic & Quote Search Engine
+│   ├── run_system.py                        # Unified launcher for API, Gradio & Streamlit Frontend
 │   ├── data_collection.py                   # Dataset ingestion script
-│   ├── data_preprocessing.py                # Preprocessing and text cleaning pipeline
+│   ├── data_preprocessing.py                # Preprocessing and multi-source merge pipeline
 │   ├── eda_analysis.py                      # Exploratory plotting script
-│   ├── feature_engineering.py               # TF-IDF vectorizers & sparse matrix construction
-│   ├── recommendation_engine.py             # Content-Based, SVD CF, and Hybrid models
-│   ├── evaluation_metrics.py                # Offline evaluation metrics suite
+│   ├── feature_engineering.py               # TF-IDF vectorizers, 256-dim LSA & sparse matrix builder
+│   ├── recommendation_engine.py               # Content+LSA, SVD CF, online profile & Hybrid models
+│   ├── evaluation_metrics.py                # Offline + Real Watch-Next evaluation suite
 │   ├── run_milestone1.py                    # Milestone 1 runner
 │   └── run_pipeline.py                      # Full end-to-end pipeline runner (Milestones 1-3)
 ├── tests/
-│   ├── conftest.py                          # Pytest fixtures and model unpicklers
-│   ├── test_dataset.py                      # Dataset integrity and schema tests
+│   ├── conftest.py                          # Pytest fixtures and safe model unpicklers
+│   ├── test_dataset.py                      # Expanded catalog integrity and schema tests
 │   ├── test_preprocessing.py                # Text cleaning, cue stripping, and imputation tests
-│   ├── test_vectorization.py                # TF-IDF matrix dimensions, sparsity, and bounds tests
+│   ├── test_vectorization.py                # TF-IDF & LSA matrix dimensions, sparsity, bounds tests
 │   ├── test_recommendation.py               # Content, SVD CF, and Hybrid engine tests
 │   ├── test_similarity.py                   # Cosine similarity bounds, symmetry, and ranking tests
 │   ├── test_edge_cases.py                   # Invalid inputs, cold start, and boundary tests
 │   ├── test_evaluation.py                   # Precision@K, Recall@K, MAP@K, NDCG@K metric tests
 │   ├── test_firebase_auth.py                # Firebase ID token verification & reset endpoint tests
+│   ├── test_live_and_gradio.py              # Live RSS sync, profile scoring, Gradio Studio & mount tests
 │   ├── test_api.py                          # FastAPI endpoint integration tests
 │   ├── test_streamlit.py                    # Authentication, favorites, and UI search tests
 │   └── test_recommendation_system.py        # End-to-end regression test suite
@@ -171,10 +176,10 @@ pip install -r requirements.txt
 ```
 
 ### 3. Run Automated Tests & Verify Coverage
-To run the complete 98-test automated testing framework:
+To run the complete 104-test automated testing framework:
 ```bash
 # Run all tests with verbose output
-python -m pytest tests/ -v
+python -m pytest tests/ -p no:cacheprovider -v
 
 # Run with test coverage analysis
 python -m pytest tests/ --cov=src --cov-report=term-missing
@@ -186,15 +191,16 @@ To run data collection, cleaning, feature engineering, model training, and evalu
 python src/run_pipeline.py
 ```
 
-### 5. Launch the Integrated Application (API Backend + Frontend)
+### 5. Launch the Integrated Application (API Backend + Gradio Studio + Frontend)
 
-You can launch both the **FastAPI REST API Backend** and the **Streamlit Frontend** with a single command:
+You can launch the **FastAPI REST API Backend + Gradio AI Studio** and the **Streamlit Frontend** with a single command:
 
 ```bash
 python src/run_system.py
 ```
 This automatically initializes:
-* **FastAPI Backend REST API**: `http://127.0.0.1:8000` (Interactive Swagger Docs at `http://127.0.0.1:8000/docs`)
+* **FastAPI Backend REST API**: `http://127.0.0.1:8000` (Swagger Docs at `http://127.0.0.1:8000/docs`)
+* **Gradio AI Studio**: `http://127.0.0.1:8000/gradio`
 * **Streamlit Web Application**: `http://127.0.0.1:8501`
 
 #### Running Components Individually:

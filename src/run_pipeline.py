@@ -36,9 +36,11 @@ def main():
     artifacts = build_vectorizers()
     
     # Milestone 2: Module 4 - Model Training & Evaluation
-    logging.info("\n--- [MILESTONE 2] STEP 5: RECOMMENDATION ENGINE TRAINING ---")
+    logging.info("\n--- [MILESTONE 2] STEP 5: RECOMMENDATION & SEARCH ENGINE TRAINING ---")
     from recommendation_engine import train_and_evaluate_models
     models = train_and_evaluate_models()
+    from search_engine import train_and_save_search_model
+    train_and_save_search_model()
     
     # Milestone 3: Module 5 - Evaluation Metrics & Comparative Analysis
     logging.info("\n--- [MILESTONE 3] STEP 6: EVALUATION METRICS & COMPARATIVE ANALYSIS ---")

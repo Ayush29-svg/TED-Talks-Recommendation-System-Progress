@@ -24,11 +24,12 @@ if os.path.join(BASE_DIR, 'src') not in sys.path:
     sys.path.append(os.path.join(BASE_DIR, 'src'))
 
 try:
-    from src import auth_manager, firebase_auth, recommendation_engine
+    from src import auth_manager, firebase_auth, live_updater, recommendation_engine
     from src.recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
 except ImportError:
     import auth_manager
     import firebase_auth
+    import live_updater
     import recommendation_engine
     from recommendation_engine import ContentBasedRecommender, CollaborativeFilteringRecommender, HybridRecommender
 
@@ -40,8 +41,8 @@ setattr(current_module, 'HybridRecommender', HybridRecommender)
 
 class ModelUnpickler(pickle.Unpickler):
     def find_class(self, module, name):
-        if module == '__main__':
-            module = 'recommendation_engine'
+        if module in ('__main__', 'recommendation_engine'):
+            module = 'src.recommendation_engine'
         return super().find_class(module, name)
 
 # Global in-memory storage for datasets and models
@@ -469,6 +470,44 @@ def get_evaluation_metrics():
         "metrics_table": metrics_table,
         "summary": summary
     }
+
+
+@app.post("/api/live/sync", tags=["Live Catalog"])
+def sync_live_catalog():
+    """Fetch brand-new talks from the live TED RSS feed and incrementally index them."""
+    df_talks = data_store.get('df_talks')
+    content_model = data_store.get('content_model')
+    if df_talks is None or content_model is None:
+        raise HTTPException(status_code=503, detail="Models are not initialized yet.")
+
+    updated_df, new_df = live_updater.sync_live_ted_talks(df_talks, max_new_oembed=15)
+    added_count = int(len(new_df))
+    if added_count > 0:
+        data_store['df_talks'] = updated_df
+        data_store['talk_dict'] = updated_df.set_index('talk_id').to_dict(orient='index')
+        content_model.add_live_talks(new_df)
+        csv_path = os.path.join(BASE_DIR, 'data', 'processed', 'ted_talks_cleaned.csv')
+        updated_df.to_csv(csv_path, index=False)
+
+    return {
+        "status": "synced",
+        "newly_added": added_count,
+        "total_talks": int(len(updated_df)),
+        "new_titles": new_df['title'].tolist()[:10] if added_count > 0 else [],
+    }
+
+
+# Mount interactive Gradio AI Studio at /gradio when Gradio is available
+try:
+    import gradio as gr
+    try:
+        from src.gradio_app import build_gradio_demo, GRADIO_CSS
+    except ImportError:
+        from gradio_app import build_gradio_demo, GRADIO_CSS
+    _gradio_demo = build_gradio_demo()
+    app = gr.mount_gradio_app(app, _gradio_demo, path="/gradio", theme=gr.themes.Soft(), css=GRADIO_CSS)
+except Exception:
+    pass
 
 if __name__ == "__main__":
     import uvicorn

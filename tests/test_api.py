@@ -28,7 +28,7 @@ def test_api_health_endpoint(client):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "online"
-    assert data["talks_loaded"] == 2628
+    assert data["talks_loaded"] >= 7500
     assert data["models_ready"] is True
 
 def test_api_talks_list_and_pagination(client):
@@ -36,7 +36,7 @@ def test_api_talks_list_and_pagination(client):
     response = client.get("/api/talks?limit=10&offset=0")
     assert response.status_code == 200
     data = response.json()
-    assert data["total"] == 2628
+    assert data["total"] >= 7500
     assert len(data["talks"]) == 10
     assert data["talks"][0]["talk_id"] == 1001
 

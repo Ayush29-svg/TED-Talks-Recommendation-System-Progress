@@ -1,7 +1,10 @@
 {
-    "CF_Test_RMSE": 0.7201,
-    "CF_Test_MAE": 0.5796,
-    "Evaluated_Users_Count": 454,
+    "CF_Test_RMSE": 0.7174,
+    "CF_Test_MAE": 0.5929,
+    "Evaluated_Users_Count": 467,
+    "Catalog_Size": 7886,
+    "Real_TED_Related_Precision_at_10": 0.3707,
+    "Real_TED_Related_Recall_at_10": 0.7448,
     "Top_Model_Selected": "Hybrid Engine",
-    "Model_Selection_Rationale": "The Hybrid Engine delivers superior ranking quality (highest NDCG@10 and MAP@10) by resolving content cold-starts while leveraging collaborative latent factors."
+    "Model_Selection_Rationale": "The Hybrid Engine blends TF-IDF + 256-dim LSA semantic embeddings, real TED Watch-Next links, and TruncatedSVD collaborative factors for accurate cold-start and personalized ranking."
 }
