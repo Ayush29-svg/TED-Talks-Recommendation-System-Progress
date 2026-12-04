@@ -2818,7 +2818,8 @@ elif st.session_state.current_page == 'for_you':
         seed_title = seed_row.get('title') or talk_titles[0]
 
         selected_seed_title = st.selectbox("🎯 Select a reference talk:", options=talk_titles, index=talk_titles.index(seed_title) if seed_title in talk_titles else 0)
-        seed_match = df_talks[df_talks['title'] == selected_seed_title].iloc[0]
+        seed_matches = df_talks[df_talks['title'] == selected_seed_title]
+        seed_match = seed_matches.iloc[0] if not seed_matches.empty else df_talks.iloc[0]
         selected_seed_id = int(seed_match['talk_id'])
         st.session_state.seed_talk_id = selected_seed_id
 
@@ -2857,7 +2858,8 @@ elif st.session_state.current_page == 'for_you':
             selected_map_title = st.selectbox("🔭 Select Seed Talk to Map in 2D LSA Space:", options=talk_titles_map, index=talk_titles_map.index(seed_title_m) if seed_title_m in talk_titles_map else 0, key="map_seed_select")
         with m_c2:
             nbr_count = st.slider("Neighbors", 6, 24, 12, key="map_nbr_slider")
-        seed_map_tid = int(df_talks[df_talks['title'] == selected_map_title].iloc[0]['talk_id'])
+        map_matches = df_talks[df_talks['title'] == selected_map_title]
+        seed_map_tid = int((map_matches.iloc[0] if not map_matches.empty else df_talks.iloc[0])['talk_id'])
         st.session_state.seed_talk_id = seed_map_tid
 
         recs_map = content_model.recommend_by_talk_id(seed_map_tid, top_n=nbr_count)

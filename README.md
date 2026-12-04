@@ -50,6 +50,7 @@ Evaluated across **467 held-out test users** and **300 Watch-Next seed talks** o
 ## Project Structure
 
 ```text
+├── .github/workflows/keep_alive.yml         # Scheduled 24/7 health & WebSocket keep-alive ping
 ├── .streamlit/config.toml                   # Streamlit theme (#EB0028) & static serving config
 ├── src/static/google_signin.html            # Top-level Google OAuth page for standalone cloud auth
 ├── data/
