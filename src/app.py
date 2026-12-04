@@ -22,7 +22,6 @@ import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-import streamlit.components.v1 as components
 from sklearn.decomposition import PCA
 
 # Configure page metadata and layout
@@ -652,7 +651,7 @@ def apply_authenticated_user(user_record: dict, default_provider: str = "Email &
     st.session_state.current_page = next_page
 
 
-def toggle_favorite_state(tid: int):
+def toggle_favorite_state(tid: int, show_toast: bool = True):
     if tid in st.session_state.favorites:
         st.session_state.favorites = [x for x in st.session_state.favorites if x != tid]
         msg = "Removed from Saved Talks"
@@ -661,18 +660,23 @@ def toggle_favorite_state(tid: int):
         msg = "Saved to your Favorites!"
     if st.session_state.user_email:
         auth_manager.toggle_user_favorite(st.session_state.user_email, tid)
-    st.toast(msg)
+    st.session_state['_dialog_status_msg'] = msg
+    if show_toast:
+        st.toast(msg)
 
 
-def toggle_watched_state(tid: int):
+def toggle_watched_state(tid: int, show_toast: bool = True):
     if tid in st.session_state.watched_talks:
         st.session_state.watched_talks = [x for x in st.session_state.watched_talks if x != tid]
-        st.toast("Unmarked as watched")
+        msg = "Unmarked as watched"
     else:
         st.session_state.watched_talks = st.session_state.watched_talks + [tid]
-        st.toast("Marked as Watched ✓ (recommendations tuned!)")
+        msg = "Marked as Watched ✓ (recommendations tuned!)"
     if st.session_state.user_email:
         auth_manager.toggle_user_watched(st.session_state.user_email, tid)
+    st.session_state['_dialog_status_msg'] = msg
+    if show_toast:
+        st.toast(msg)
 
 
 def on_star_radio_change(tid: int, radio_key: str):
@@ -1171,6 +1175,9 @@ def show_talk_details_dialog(talk_id: int):
             st.info("Inline player unavailable for this short URL. Use the TED.com link below to watch.")
 
     st.markdown("---")
+    _dlg_status = st.session_state.get('_dialog_status_msg', '')
+    if _dlg_status:
+        st.caption(f"✓ {_dlg_status}")
     d_col1, d_col2, d_col3, d_col4 = st.columns([1.1, 0.9, 0.9, 1.0])
     with d_col1:
         st.link_button("▶ TED.com ↗", url, type="primary", use_container_width=True)
@@ -1180,7 +1187,7 @@ def show_talk_details_dialog(talk_id: int):
             "❤️ Saved" if is_fav else "🤍 Save",
             key=f"dialog_fav_{talk_id}",
             on_click=toggle_favorite_state,
-            args=(int(talk_id),),
+            args=(int(talk_id), False),
             use_container_width=True,
         )
     with d_col3:
@@ -1189,7 +1196,7 @@ def show_talk_details_dialog(talk_id: int):
             "✓ Watched" if is_w else "Mark Watched",
             key=f"dialog_watch_{talk_id}",
             on_click=toggle_watched_state,
-            args=(int(talk_id),),
+            args=(int(talk_id), False),
             use_container_width=True,
         )
     with d_col4:
@@ -1406,6 +1413,11 @@ else:
 
 st.markdown(f"""
 <style>
+    :root {{
+        --background-color: {T['bg']} !important;
+        --secondary-background-color: {T['surface']} !important;
+        --text-color: {T['text']} !important;
+    }}
     html, body, .stApp, [data-testid="stAppViewContainer"], [class*="css"] {{
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
         color: {T['text']};
@@ -1451,6 +1463,9 @@ st.markdown(f"""
     div[data-testid="stDialog"], div[data-baseweb="modal"] {{
         z-index: 999999 !important;
     }}
+    div[data-testid="stDialog"],
+    div[role="dialog"],
+    div[aria-modal="true"],
     div[data-testid="stDialog"] div[role="dialog"],
     div[data-baseweb="modal"] div[role="dialog"] {{
         background-color: {T['card']} !important;
@@ -1466,11 +1481,16 @@ st.markdown(f"""
         border: 1px solid {T['border']} !important;
         box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38) !important;
     }}
-    div[data-testid="stDialog"] div[role="dialog"] > div,
-    div[data-testid="stDialog"] div[role="dialog"] > div > div,
-    div[data-testid="stDialog"] div[role="dialog"] section,
-    div[data-testid="stDialog"] div[role="dialog"] [data-testid="stDialogHeader"],
-    div[data-testid="stDialog"] div[role="dialog"] [data-testid="stVerticalBlock"],
+    div[data-testid="stDialog"] > div,
+    div[role="dialog"] > div,
+    div[role="dialog"] > div > div,
+    div[role="dialog"] > div > div > div,
+    div[role="dialog"] section,
+    div[role="dialog"] header,
+    div[role="dialog"] [data-testid="stDialogHeader"],
+    div[role="dialog"] [data-testid="stVerticalBlock"],
+    div[role="dialog"] [data-testid="stLayoutWrapper"],
+    div[aria-modal="true"] > div,
     div[data-baseweb="modal"] div[role="dialog"] > div,
     div[data-baseweb="modal"] div[role="dialog"] > div > div {{
         background-color: {T['card']} !important;
@@ -1478,20 +1498,29 @@ st.markdown(f"""
         mask-image: none !important;
         -webkit-mask-image: none !important;
     }}
+    div[role="dialog"] p,
+    div[role="dialog"] span,
+    div[role="dialog"] label,
+    div[role="dialog"] h1,
+    div[role="dialog"] h2,
+    div[role="dialog"] h3,
+    div[role="dialog"] small,
+    div[role="dialog"] [data-testid="stMarkdownContainer"] *,
     div[data-testid="stDialog"] p,
     div[data-testid="stDialog"] span,
     div[data-testid="stDialog"] label,
     div[data-testid="stDialog"] h1,
     div[data-testid="stDialog"] h2,
     div[data-testid="stDialog"] h3,
-    div[data-testid="stDialog"] [data-testid="stMarkdownContainer"] *,
-    div[data-baseweb="modal"] [role="dialog"] p,
-    div[data-baseweb="modal"] [role="dialog"] label,
-    div[data-baseweb="modal"] [role="dialog"] h1,
-    div[data-baseweb="modal"] [role="dialog"] h2,
-    div[data-baseweb="modal"] [role="dialog"] h3 {{
+    div[data-testid="stDialog"] [data-testid="stMarkdownContainer"] * {{
         color: {T['text']} !important;
     }}
+    div[role="dialog"] button[kind="primary"] *,
+    div[data-testid="stDialog"] button[kind="primary"] * {{
+        color: #ffffff !important;
+    }}
+    div[role="dialog"] [aria-label="Close"],
+    div[role="dialog"] [aria-label="Close"] svg,
     div[data-testid="stDialog"] [aria-label="Close"],
     div[data-testid="stDialog"] [aria-label="Close"] svg {{
         color: {T['text']} !important;
@@ -2239,26 +2268,29 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
             st.session_state.firebase_auth_error = ''
 
         if firebase_auth.is_firebase_configured():
+            meta = firebase_auth.FIREBASE_PROVIDERS["google"]
             if is_oauth_redirect_reachable():
-                meta = firebase_auth.FIREBASE_PROVIDERS["google"]
                 auth_url = f"{PUBLIC_API_URL}/auth/google?next={urllib.parse.quote(get_effective_ui_url(), safe='')}"
-                st.markdown(
-                    f'<a href="{html.escape(auth_url)}" target="_self" style="'
-                    'display: flex; align-items: center; justify-content: center; gap: 10px;'
-                    'width: 100%; padding: 11px 14px; border-radius: 6px;'
-                    'background: #ffffff; color: #121212; border: 1px solid #d4d4d4;'
-                    'font-weight: 600; font-size: 0.93rem; text-decoration: none;'
-                    'box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); margin-bottom: 10px;">'
-                    f'{meta["icon_svg"]}<span>{html.escape(meta["button_text"])}</span></a>',
-                    unsafe_allow_html=True,
-                )
             else:
-                oauth_html = firebase_auth.render_inline_google_oauth_widget(
-                    firebase_config=firebase_auth.get_firebase_web_config(),
-                    redirect_url=get_effective_ui_url(),
-                    dark_mode=is_dark_mode,
-                )
-                components.html(oauth_html, height=74)
+                fb_cfg = firebase_auth.get_firebase_web_config()
+                qs = urllib.parse.urlencode({
+                    "next": get_effective_ui_url(),
+                    "apiKey": fb_cfg.get("apiKey", ""),
+                    "authDomain": fb_cfg.get("authDomain", ""),
+                    "projectId": fb_cfg.get("projectId", ""),
+                    "appId": fb_cfg.get("appId", ""),
+                })
+                auth_url = f"app/static/google_signin.html?{qs}"
+            st.markdown(
+                f'<a href="{html.escape(auth_url)}" target="_self" style="'
+                'display: flex; align-items: center; justify-content: center; gap: 10px;'
+                'width: 100%; padding: 11px 14px; border-radius: 6px;'
+                'background: #ffffff; color: #121212; border: 1px solid #d4d4d4;'
+                'font-weight: 600; font-size: 0.93rem; text-decoration: none;'
+                'box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); margin-bottom: 10px;">'
+                f'{meta["icon_svg"]}<span>{html.escape(meta["button_text"])}</span></a>',
+                unsafe_allow_html=True,
+            )
 
         if st.button("👀 Explore Catalog as Guest", key="btn_guest_explore", use_container_width=True):
             _enter_guest_mode("browse")
