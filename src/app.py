@@ -2300,7 +2300,7 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                     "appId": fb_cfg.get("appId", ""),
                 })
                 auth_url = f"app/static/google_signin.html?{qs}"
-                link_target = "_top"
+                link_target = "_self"
             st.markdown(
                 f'<a href="{html.escape(auth_url)}" target="{link_target}" style="'
                 'display: flex; align-items: center; justify-content: center; gap: 10px;'

@@ -128,7 +128,10 @@
     } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
     const params = new URLSearchParams(window.location.search);
-    const nextBase = params.get("next") || window.location.origin;
+    const inStreamlitCloudFrame = window.location.pathname.startsWith("/~/+/");
+    const nextBase = inStreamlitCloudFrame
+      ? (window.location.origin + "/~/+/")
+      : (params.get("next") || window.location.origin);
     document.getElementById("backLink").href = nextBase;
 
     const firebaseConfig = {
