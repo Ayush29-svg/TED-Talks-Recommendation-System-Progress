@@ -4,8 +4,8 @@
 **Author:** Ayush Gupta  
 **Branch:** `student/Ayush29-svg`  
 **Test Framework:** `pytest 9.2.0` with `pytest-cov 7.1.0`  
-**Total Automated Tests:** **104 tests across 12 modular test files**  
-**Overall Test Pass Rate:** **100% (104 Passed, 0 Failed, 0 Errors)**  
+**Total Automated Tests:** **105 tests across 12 modular test files**  
+**Overall Test Pass Rate:** **100% (105 Passed, 0 Failed, 0 Errors)**  
 
 ---
 
@@ -58,11 +58,11 @@ tests\test_vectorization.py ........                                     [100%]
 | `tests/test_edge_cases.py` | Invalid IDs, empty titles, unseen users, extreme top-$N$ | 7 | 7 | 0 | **PASS** |
 | `tests/test_evaluation.py` | Precision@K, Recall@K, MAP@K, NDCG@K ranking metrics | 4 | 4 | 0 | **PASS** |
 | `tests/test_firebase_auth.py` | Firebase ID token verification, Google OAuth flow, password reset | 9 | 9 | 0 | **PASS** |
-| `tests/test_live_and_gradio.py` | Live TED RSS sync, online taste profile, Gradio Studio & `/gradio` | 6 | 6 | 0 | **PASS** |
+| `tests/test_live_sync.py` | Live TED RSS sync, online taste profile & settings persistence | 7 | 7 | 0 | **PASS** |
 | `tests/test_api.py` | FastAPI endpoints, health check, catalog paging, recommendations | 10 | 10 | 0 | **PASS** |
 | `tests/test_streamlit.py` | User auth, SHA-256 salted hashing, favorites, semantic search | 8 | 8 | 0 | **PASS** |
 | `tests/test_recommendation_system.py` | End-to-end regression test suite | 21 | 21 | 0 | **PASS** |
-| **Total** | **Comprehensive System Verification** | **104** | **104** | **0** | **100% PASS** |
+| **Total** | **Comprehensive System Verification** | **105** | **105** | **0** | **100% PASS** |
 
 ---
 
@@ -206,7 +206,7 @@ Core production modules (`api.py`, `auth_manager.py`, `recommendation_engine.py`
 
 ## 8. Instructions to Reproduce the Test Suite
 
-To execute the complete 104-test automated test suite:
+To execute the complete 105-test automated test suite:
 
 ```powershell
 # Navigate to project root

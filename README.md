@@ -65,14 +65,13 @@ This project implements an end-to-end recommendation engine combining:
     - *Hybrid Engine*: Blends content similarity, LSA semantics, Watch-Next links, and collaborative latent factors to support both cold-start talks and returning users.
   - **Generated Evaluation Artifacts**: Saved comparison metrics and plots in [`evaluation_reports/`](evaluation_reports/) and interactive analysis in [`notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb`](notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb).
 
-### Milestone 4: Streamlit Web App, Gradio AI Studio, Live RSS Sync & Testing (Week 7–8)
-- **Module 6: TalkWise Web Application, Gradio Lab & Live RSS Ingestion**:
-  - Implemented in [`src/app.py`](src/app.py), [`src/gradio_app.py`](src/gradio_app.py), [`src/live_updater.py`](src/live_updater.py), and [`src/firebase_auth.py`](src/firebase_auth.py).
-  - Supports **7,886+ talks** with official TED thumbnails (`pe.tedcdn.com` / `talkstar-assets`), embedded `embed.ted.com` video player, interactive **Plotly** graphs (`Community Reactions`, `Learning DNA`, `Catalog Growth`), 1–5★ rating & watched/hidden controls, `?talk=<id>` deep-links, Watchlist CSV/Markdown export, and **One-Click Live TED RSS Sync**.
-  - Mounted interactive **Gradio AI Studio** inside FastAPI at `/gradio` (also runnable standalone on `:7860`) featuring **Mood & Goal AI Finder**, **2D LSA Semantic Neighborhood Map**, and **Live Catalog Timeline**.
+### Milestone 4: Single-URL TED Theme Product App, Live RSS Sync & Testing (Week 7–8)
+- **Module 6: TalkWise Single-URL Web Product & Live RSS Ingestion**:
+  - Implemented in [`src/app.py`](src/app.py), [`src/live_updater.py`](src/live_updater.py), [`src/auth_manager.py`](src/auth_manager.py), and [`src/firebase_auth.py`](src/firebase_auth.py) following the official **TED.com** visual palette (`#EB0028` / `#FFFFFF` / `#121212` / `#F6F6F6`) with live **Light Editorial & Dark Theater theme switching** in Profile Settings.
+  - Supports **7,886+ talks** with official TED thumbnails (`pe.tedcdn.com` / `talkstar-assets`), embedded `embed.ted.com` video player, interactive **Plotly** graphs (**Community Reactions**, **Learning DNA**, **2D LSA Semantic Map**, **Mood Relevance Scatter**, **Catalog Growth**), 1–5★ rating & watched/hidden controls, `?talk=<id>` deep-links, Watchlist CSV/Markdown export, and **One-Click Live TED RSS Sync**.
 - **Comprehensive Testing Stage & Quality Assurance**:
-  - Expanded automated test suite to **104 tests across 12 modular test files** using `pytest`.
-  - Achieved **100% pass rate (104/104 passed)** covering dataset integrity (`>= 7,500` talks), text preprocessing, TF-IDF + 256-dim LSA vectorization, cosine similarity, hybrid/profile recommendations, live RSS deduplication/sync, Gradio callbacks, edge cases, Firebase authentication, and FastAPI endpoints.
+  - Verified **105 automated tests across 12 modular test files** using `pytest`.
+  - Achieved **100% pass rate (105/105 passed)** covering dataset integrity (`>= 7,500` talks), text preprocessing, TF-IDF + 256-dim LSA vectorization, cosine similarity, hybrid/profile recommendations, live RSS deduplication/sync, user settings & Light/Dark theme persistence, edge cases, Firebase authentication, and FastAPI endpoints.
   - Detailed validation report in [`docs/TESTING_REPORT.md`](docs/TESTING_REPORT.md).
 - **Module 7: Presentation & Comprehensive Documentation**:
   - Prepared full technical documentation in [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md) covering all algorithms, design decisions, data pipeline stages, and deployment instructions.
@@ -113,21 +112,19 @@ This project implements an end-to-end recommendation engine combining:
 │   ├── Milestone_2_Modeling_and_Evaluation.ipynb # Milestone 2 modeling notebook
 │   └── Milestone_3_Evaluation_and_Model_Selection.ipynb # Milestone 3 evaluation notebook
 ├── src/
-│   ├── api.py                               # FastAPI REST API + /api/live/sync + mounted /gradio
-│   ├── app.py                               # TalkWise Streamlit UI with Plotly visuals & TED embed
-│   ├── gradio_app.py                        # Gradio AI Studio (Mood Finder, 2D LSA Map, Live Sync)
+│   ├── api.py                               # FastAPI REST API + /api/live/sync backend
+│   ├── app.py                               # Single-URL TalkWise UI (TED theme, Plotly charts, 2D AI Map, Settings)
 │   ├── live_updater.py                      # tedx_2025 & live TED.com RSS + oEmbed ingestion
-│   ├── auth_manager.py                      # User authentication, registration & profile manager
+│   ├── auth_manager.py                      # User auth, profile, watchlists & dark/light settings manager
 │   ├── firebase_auth.py                     # Firebase Web SDK verification, Google OAuth & password reset
 │   ├── search_engine.py                     # Dual TF-IDF + 192-dim LSA Semantic & Quote Search Engine
-│   ├── run_system.py                        # Unified launcher for API, Gradio & Streamlit Frontend
+│   ├── run_system.py                        # Unified launcher for single-URL TalkWise product
 │   ├── data_collection.py                   # Dataset ingestion script
 │   ├── data_preprocessing.py                # Preprocessing and multi-source merge pipeline
 │   ├── eda_analysis.py                      # Exploratory plotting script
 │   ├── feature_engineering.py               # TF-IDF vectorizers, 256-dim LSA & sparse matrix builder
 │   ├── recommendation_engine.py               # Content+LSA, SVD CF, online profile & Hybrid models
 │   ├── evaluation_metrics.py                # Offline + Real Watch-Next evaluation suite
-│   ├── run_milestone1.py                    # Milestone 1 runner
 │   └── run_pipeline.py                      # Full end-to-end pipeline runner (Milestones 1-3)
 ├── tests/
 │   ├── conftest.py                          # Pytest fixtures and safe model unpicklers
@@ -139,7 +136,7 @@ This project implements an end-to-end recommendation engine combining:
 │   ├── test_edge_cases.py                   # Invalid inputs, cold start, and boundary tests
 │   ├── test_evaluation.py                   # Precision@K, Recall@K, MAP@K, NDCG@K metric tests
 │   ├── test_firebase_auth.py                # Firebase ID token verification & reset endpoint tests
-│   ├── test_live_and_gradio.py              # Live RSS sync, profile scoring, Gradio Studio & mount tests
+│   ├── test_live_sync.py                    # Live TED RSS sync, online profile & settings persistence tests
 │   ├── test_api.py                          # FastAPI endpoint integration tests
 │   ├── test_streamlit.py                    # Authentication, favorites, and UI search tests
 │   └── test_recommendation_system.py        # End-to-end regression test suite

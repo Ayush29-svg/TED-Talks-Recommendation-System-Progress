@@ -340,3 +340,108 @@ def consume_password_reset_token(token: str, new_password: str) -> Dict[str, Any
     tokens.pop(token_hash, None)
     _save_reset_tokens(tokens)
     return {"success": True, "email": email_clean}
+
+
+DEFAULT_USER_SETTINGS: Dict[str, Any] = {
+    "theme": "light",
+    "cards_per_page": 9,
+    "auto_hide_watched": False,
+    "show_sentiment": True,
+    "hybrid_alpha": 0.65,
+}
+
+
+def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+    """Return stored user record by email, or None if not found."""
+    email_clean = (email or "").strip().lower()
+    if not email_clean:
+        return None
+    return load_user_db().get(email_clean)
+
+
+def update_user_settings(email: str, settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Persist user display & recommendation settings (theme, page size, alpha, toggles)."""
+    merged = {**DEFAULT_USER_SETTINGS, **(settings or {})}
+    email_clean = (email or "").strip().lower()
+    if not email_clean:
+        return {"success": True, "settings": merged}
+    db = load_user_db()
+    if email_clean in db:
+        curr = {**DEFAULT_USER_SETTINGS, **db[email_clean].get("settings", {})}
+        curr.update(settings or {})
+        db[email_clean]["settings"] = curr
+        save_user_db(db)
+        return {"success": True, "settings": curr}
+    return {"success": False, "settings": merged}
+
+
+def update_user_profile(email: str, name: str) -> Dict[str, Any]:
+    """Update a user's display name and avatar initial."""
+    email_clean = (email or "").strip().lower()
+    clean_name = (name or "").strip()
+    if len(clean_name) < 2:
+        return {"success": False, "error": "Display name must be at least 2 characters."}
+    db = load_user_db()
+    if email_clean not in db:
+        return {"success": False, "error": "User account not found."}
+    db[email_clean]["name"] = clean_name
+    db[email_clean]["avatar"] = clean_name[0].upper()
+    save_user_db(db)
+    return {"success": True, "user": db[email_clean]}
+
+
+def change_user_password(email: str, current_password: str, new_password: str) -> Dict[str, Any]:
+    """Verify existing password and update to a new hashed password."""
+    email_clean = (email or "").strip().lower()
+    if len(new_password or "") < 6:
+        return {"success": False, "error": "New password must be at least 6 characters long."}
+    db = load_user_db()
+    if email_clean not in db:
+        return {"success": False, "error": "User account not found."}
+    existing_hash = db[email_clean].get("password_hash", "")
+    if existing_hash and existing_hash != hash_password(current_password):
+        return {"success": False, "error": "Current password is incorrect."}
+    db[email_clean]["password_hash"] = hash_password(new_password)
+    db[email_clean]["password_updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    save_user_db(db)
+    return {"success": True}
+
+
+def toggle_user_watched(email: str, talk_id: int) -> List[int]:
+    """Toggle a talk ID in user's persistent watched talks list."""
+    email_clean = (email or "").strip().lower()
+    db = load_user_db()
+    if email_clean in db:
+        watched = db[email_clean].get("watched_talks", [])
+        if talk_id in watched:
+            watched.remove(talk_id)
+        else:
+            watched.append(talk_id)
+        db[email_clean]["watched_talks"] = watched
+        save_user_db(db)
+        return watched
+    return []
+
+
+def set_user_rating(email: str, talk_id: int, stars: int) -> Dict[str, int]:
+    """Persist user's 1-5 star rating for a talk."""
+    email_clean = (email or "").strip().lower()
+    db = load_user_db()
+    if email_clean in db:
+        ratings = db[email_clean].get("user_ratings", {})
+        ratings[str(talk_id)] = int(max(1, min(5, stars)))
+        db[email_clean]["user_ratings"] = ratings
+        save_user_db(db)
+        return ratings
+    return {}
+
+
+def clear_user_history(email: str) -> bool:
+    """Clear a user's watch_history list cleanly."""
+    email_clean = (email or "").strip().lower()
+    db = load_user_db()
+    if email_clean in db:
+        db[email_clean]["watch_history"] = []
+        save_user_db(db)
+        return True
+    return False

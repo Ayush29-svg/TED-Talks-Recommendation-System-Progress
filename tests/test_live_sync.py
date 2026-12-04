@@ -1,14 +1,14 @@
 """
-Tests for Live TED RSS Ingestion, Online Profile Personalization, Semantic Map & Gradio AI Studio.
+Tests for Live TED RSS Ingestion, Online Profile Personalization & User Settings Persistence.
 Author: Ayush Gupta
 """
+import os
+import tempfile
 from unittest.mock import patch
 import pandas as pd
-import plotly.graph_objects as go
 from fastapi.testclient import TestClient
 
-from src import live_updater
-from src import gradio_app
+from src import auth_manager, live_updater
 from src.api import app
 
 
@@ -18,14 +18,17 @@ def test_live_duration_and_slug_helpers():
     assert live_updater._parse_duration_str("1:02:10") == 3730
     assert live_updater._parse_duration_str("780") == 780
     assert live_updater._parse_duration_str("") == 900
-    assert live_updater._extract_slug("https://www.ted.com/talks/ken_robinson_says_schools_kill_creativity/") == "ken_robinson_says_schools_kill_creativity"
+    assert (
+        live_updater._extract_slug("https://www.ted.com/talks/ken_robinson_says_schools_kill_creativity/")
+        == "ken_robinson_says_schools_kill_creativity"
+    )
 
 
 def test_infer_sentiment_and_tags():
-    """Verify automatic sentiment & topic inference for freshly fetched TED talks."""
+    """Verify automatic sentiment and topic inference for newly fetched talks."""
     sentiment, tags = live_updater.infer_sentiment_and_tags(
         "How artificial intelligence is fighting climate change",
-        "A breakthrough algorithm reduces clean energy waste and protects the ocean."
+        "A breakthrough algorithm reduces clean energy waste and protects the ocean.",
     )
     assert sentiment in {"Persuasive", "Fascinating", "Inspiring", "Informative", "Courageous", "Funny"}
     assert "technology" in tags
@@ -89,7 +92,7 @@ def test_content_model_why_recommended_and_profile(content_model):
     assert 1002 not in rec_ids
 
 
-def test_search_engine_duration_filter_and_live_append(df_talks):
+def test_search_engine_duration_filter():
     """Verify semantic search duration cap works cleanly."""
     from src.search_engine import load_search_engine
     s_eng = load_search_engine()
@@ -98,28 +101,52 @@ def test_search_engine_duration_filter_and_live_append(df_talks):
     assert (res["duration_minutes"] <= 15.0 + 1e-6).all()
 
 
-def test_gradio_studio_functions_and_mount():
-    """Verify Gradio callbacks generate valid HTML + Plotly figures and /gradio mounts on FastAPI."""
-    cards_html, mood_fig = gradio_app.run_mood_recommender(
-        "inspiring talk about overcoming fear and building confidence",
-        max_minutes=20,
-        topic_filter="All Topics",
-        top_k=6,
-    )
-    assert "tw-card" in cards_html
-    assert isinstance(mood_fig, go.Figure)
-
-    map_fig, map_cards = gradio_app.run_semantic_map("Do schools kill creativity?", top_k=10)
-    assert isinstance(map_fig, go.Figure)
-    assert "tw-card" in map_cards
-
+def test_fastapi_live_sync_endpoint():
+    """Verify POST /api/live/sync responds cleanly with mocked RSS feed."""
     with TestClient(app) as client:
-        gradio_resp = client.get("/gradio")
-        assert gradio_resp.status_code == 200
-
         with patch("src.live_updater.fetch_live_ted_rss", return_value=pd.DataFrame()):
             sync_resp = client.post("/api/live/sync")
         assert sync_resp.status_code == 200
         payload = sync_resp.json()
         assert payload["status"] == "synced"
         assert payload["total_talks"] >= 7500
+
+
+def test_user_settings_and_profile_persistence():
+    """Verify dark/light theme settings, profile name edit, watched talks, ratings, and password updates persist."""
+    orig_file = auth_manager.USERS_FILE
+    with tempfile.TemporaryDirectory() as tmpdir:
+        auth_manager.USERS_FILE = os.path.join(tmpdir, "user_accounts.json")
+        try:
+            reg = auth_manager.register_user("Settings Tester", "settings@gmail.com", "OldPass@123")
+            assert reg["success"] is True
+
+            res = auth_manager.update_user_settings(
+                "settings@gmail.com",
+                {"theme": "dark", "cards_per_page": 12, "auto_hide_watched": True, "hybrid_alpha": 0.75},
+            )
+            assert res["success"] is True
+            assert res["settings"]["theme"] == "dark"
+            assert res["settings"]["cards_per_page"] == 12
+
+            prof = auth_manager.update_user_profile("settings@gmail.com", "Updated Tester")
+            assert prof["success"] is True
+            assert prof["user"]["name"] == "Updated Tester"
+
+            watched = auth_manager.toggle_user_watched("settings@gmail.com", 1001)
+            assert 1001 in watched
+
+            ratings = auth_manager.set_user_rating("settings@gmail.com", 1001, 5)
+            assert ratings["1001"] == 5
+
+            bad_pw = auth_manager.change_user_password("settings@gmail.com", "WrongOld", "NewPass@123")
+            assert bad_pw["success"] is False
+
+            ok_pw = auth_manager.change_user_password("settings@gmail.com", "OldPass@123", "NewPass@123")
+            assert ok_pw["success"] is True
+
+            auth_new = auth_manager.authenticate_user("settings@gmail.com", "NewPass@123")
+            assert auth_new["success"] is True
+            assert auth_new["user"]["settings"]["theme"] == "dark"
+        finally:
+            auth_manager.USERS_FILE = orig_file

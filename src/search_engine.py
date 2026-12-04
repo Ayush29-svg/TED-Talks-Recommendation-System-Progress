@@ -176,10 +176,13 @@ class SemanticSearchEngine:
         pool_indices = np.argpartition(sim_scores, -top_pool_k)[-top_pool_k:]
 
         # Also catch exact substring quote/title hits outside top TF-IDF pool
-        title_series = self.df_talks['title'].fillna('').astype(str).str.lower()
-        exact_mask = title_series.str.contains(re.escape(clean_query), regex=True)
-        exact_indices = np.where(exact_mask.values)[0]
-        candidate_indices = np.unique(np.concatenate([pool_indices, exact_indices]))
+        if not hasattr(self, '_titles_lower_cache') or len(self._titles_lower_cache) != len(self.df_talks):
+            self._titles_lower_cache = [str(t or '').lower() for t in self.df_talks['title'].tolist()]
+        exact_indices = np.array(
+            [i for i, t in enumerate(self._titles_lower_cache) if clean_query in t],
+            dtype=np.int64,
+        )
+        candidate_indices = np.unique(np.concatenate([pool_indices, exact_indices])) if len(exact_indices) else pool_indices
 
         query_terms = [w for w in clean_query.split() if len(w) > 4]
         results = []

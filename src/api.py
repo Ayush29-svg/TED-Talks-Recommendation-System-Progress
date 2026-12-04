@@ -497,18 +497,6 @@ def sync_live_catalog():
     }
 
 
-# Mount interactive Gradio AI Studio at /gradio when Gradio is available
-try:
-    import gradio as gr
-    try:
-        from src.gradio_app import build_gradio_demo, GRADIO_CSS
-    except ImportError:
-        from gradio_app import build_gradio_demo, GRADIO_CSS
-    _gradio_demo = build_gradio_demo()
-    app = gr.mount_gradio_app(app, _gradio_demo, path="/gradio", theme=gr.themes.Soft(), css=GRADIO_CSS)
-except Exception:
-    pass
-
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("API_PORT", "8000"))
