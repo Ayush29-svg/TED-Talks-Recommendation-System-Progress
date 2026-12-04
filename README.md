@@ -65,7 +65,6 @@ Evaluated across **467 held-out test users** and **300 Watch-Next seed talks** o
 ├── docs/
 │   ├── PROJECT_DOCUMENTATION.md             # Architecture, W-questions & module design
 │   ├── TESTING_REPORT.md                    # W-questions testing theory & 105-test report
-│   ├── PRESENTATION_GUIDE_AND_QA.md         # 15-min SME PPT, live demo script & Q&A prep
 │   └── SUBMISSION_AND_STUDY_GUIDE.md        # Milestone tracker & file-by-file study guide
 ├── eda_visualizations/                      # Exploratory dataset plots
 ├── evaluation_reports/                      # Benchmark CSV, JSON & comparison figures

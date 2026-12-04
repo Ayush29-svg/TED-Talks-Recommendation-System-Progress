@@ -5,7 +5,7 @@
 **Branch:** `student/Ayush29-svg`  
 **Live App:** https://talkwise-ted-recommender.streamlit.app/  
 **License:** MIT (`LICENSE`)  
-**Companion Guides:** [Testing Report](TESTING_REPORT.md) | [Presentation & Q&A Guide](PRESENTATION_GUIDE_AND_QA.md) | [Submission & Study Guide](SUBMISSION_AND_STUDY_GUIDE.md)
+**Companion Guides:** [Testing Report](TESTING_REPORT.md) | [Submission & Study Guide](SUBMISSION_AND_STUDY_GUIDE.md)
 
 ---
 

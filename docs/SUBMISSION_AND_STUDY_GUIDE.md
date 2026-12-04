@@ -18,11 +18,10 @@
 - [x] Latest code & all docs pushed to individual branch **`student/Ayush29-svg`** on `origin` (`springboardmentor620-ai/personalized-ted-talks-recommender`).
 - [x] Clean project layout (`src/`, `tests/`, `notebooks/`, `docs/`, `data/`, `models/`, `evaluation_reports/`, `eda_visualizations/`).
 - [x] **MIT License** present in root [LICENSE](../LICENSE).
-- [x] **Core Docs + Demo Guides:**
+- [x] **Core Docs + Study Guide:**
   - [README.md](../README.md) (Project overview + W-questions + deployment)
   - [docs/PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md) (Architecture, math, W-questions design)
   - [docs/TESTING_REPORT.md](TESTING_REPORT.md) (W-questions testing theory, 105-test matrix, bug fixes)
-  - [docs/PRESENTATION_GUIDE_AND_QA.md](PRESENTATION_GUIDE_AND_QA.md) (5+5+5 PPT, Live Demo & Q&A script)
   - [docs/SUBMISSION_AND_STUDY_GUIDE.md](SUBMISSION_AND_STUDY_GUIDE.md) (This checklist + file-by-file walkthrough)
 
 ### C. Testing & Demo Readiness Checklists
