@@ -474,7 +474,7 @@ def get_evaluation_metrics():
 
 @app.post("/api/live/sync", tags=["Live Catalog"])
 def sync_live_catalog():
-    """Fetch brand-new talks from the live TED RSS feed and incrementally index them."""
+    """Fetch newly published TED talks and incrementally index them into the catalog."""
     df_talks = data_store.get('df_talks')
     content_model = data_store.get('content_model')
     if df_talks is None or content_model is None:

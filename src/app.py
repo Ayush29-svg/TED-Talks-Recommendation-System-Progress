@@ -1,11 +1,11 @@
 """
 TalkWise: Personalized TED Talks Recommendation System
-Full-Stack AI Application featuring:
-- 7,886+ TED & TEDx Talks (Archive + tedx_dataset 2025 + Live TED RSS Feed)
-- Dual TF-IDF + 256-dim LSA Semantic Search & Mood/Goal Recommender
-- Explainable Hybrid Recommendations + Live Online Taste Re-Ranking
-- Firebase Authentication (Email/Password, Google Sign-In, Password Reset)
-- Live Interactive Plotly Analytics, Inline Video Embed, Animations & 2D LSA Map
+Web Application featuring:
+- 7,886+ Curated TED & TEDx Talks with Automatic Live Updates
+- TF-IDF + 256-dim LSA Semantic Search & Mood/Goal Recommendations
+- Hybrid Recommendations + Live Online Taste Re-Ranking
+- Firebase Authentication & Local Profile Settings (Light/Dark Themes, Feed Tuning)
+- Interactive Plotly Analytics & Embedded Talk Playback
 Author: Ayush Gupta
 """
 import os
@@ -123,16 +123,20 @@ _UI_CATALOG_COLS = {
 
 @st.cache_resource(show_spinner=False)
 def load_assets():
-    """Load compact display catalog, lookups, ratings matrix, recommendation models, and search engine."""
+    """Load compact binary catalog (or CSV fallback), pre-sorted indices, ratings, models, and search engine."""
+    ui_pkl_path = os.path.join(BASE_DIR, 'data', 'processed', 'ui_catalog.pkl')
     data_path = os.path.join(BASE_DIR, 'data', 'processed', 'ted_talks_cleaned.csv')
     ratings_path = os.path.join(BASE_DIR, 'data', 'processed', 'talk_ratings_matrix.csv')
     models_path = os.path.join(BASE_DIR, 'models', 'recommendation_models.pkl')
 
-    df_talks = pd.read_csv(
-        data_path,
-        usecols=lambda c: c in _UI_CATALOG_COLS,
-        low_memory=False,
-    )
+    if os.path.exists(ui_pkl_path):
+        df_talks = pd.read_pickle(ui_pkl_path)
+    else:
+        df_talks = pd.read_csv(
+            data_path,
+            usecols=lambda c: c in _UI_CATALOG_COLS,
+            low_memory=False,
+        )
     for col in ['title', 'main_speaker', 'speaker_occupation', 'description', 'event']:
         if col in df_talks.columns:
             df_talks[col] = df_talks[col].fillna('').astype(str).apply(clean_display_text)
@@ -162,7 +166,17 @@ def load_assets():
     )
     sorted_titles = sorted(df_talks['title'].dropna().astype(str).unique().tolist())
 
-    return df_talks, df_ratings, saved_models, s_engine, base_talk_lookup, ratings_lookup, sorted_titles
+    sorted_frames = {
+        'Most Viewed': df_talks.sort_values(by='views', ascending=False),
+        'Duration (Short)': df_talks.sort_values(by='duration_minutes', ascending=True),
+        'Duration (Long)': df_talks.sort_values(by='duration_minutes', ascending=False),
+        'Newest': df_talks.sort_values(
+            by='published_date' if 'published_date' in df_talks.columns else 'film_year',
+            ascending=False,
+        ),
+    }
+
+    return df_talks, df_ratings, saved_models, s_engine, base_talk_lookup, ratings_lookup, sorted_titles, sorted_frames
 
 
 (
@@ -173,6 +187,7 @@ def load_assets():
     BASE_TALK_LOOKUP,
     RATINGS_LOOKUP,
     ALL_SORTED_TITLES,
+    BASE_SORTED_FRAMES,
 ) = load_assets()
 
 content_model = models_bundle['content_model']
@@ -183,8 +198,10 @@ metrics = models_bundle.get('evaluation_metrics', {})
 if st.session_state.get('live_df_override') is not None:
     df_talks = st.session_state.live_df_override
     TALK_LOOKUP = st.session_state.get('live_lookup_override') or BASE_TALK_LOOKUP
+    SORTED_FRAMES = st.session_state.get('live_sorted_override') or BASE_SORTED_FRAMES
 else:
     TALK_LOOKUP = BASE_TALK_LOOKUP
+    SORTED_FRAMES = BASE_SORTED_FRAMES
 
 # Multi-photo curated pools per category for visual variety when no official TED thumbnail is indexed
 CATEGORY_IMAGE_POOLS = {
@@ -464,7 +481,9 @@ defaults = {
     'live_df_override': None,
     'live_lookup_override': None,
     'live_titles_override': None,
+    'live_sorted_override': None,
     'oauth_stage': None,
+    'settings_widget_ver': 0,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -513,6 +532,7 @@ def apply_authenticated_user(user_record: dict, default_provider: str = "Email &
     if isinstance(user_record.get('settings'), dict):
         default_settings.update(user_record['settings'])
         st.session_state.user_settings = default_settings
+    st.session_state['settings_widget_ver'] = int(st.session_state.get('settings_widget_ver', 0)) + 1
     st.session_state.oauth_stage = None
     st.session_state.current_page = next_page
 
@@ -618,6 +638,47 @@ def clear_speaker_filter_cb():
     st.session_state.page_number = 1
 
 
+def _persist_user_settings():
+    if st.session_state.user_email:
+        auth_manager.update_user_settings(st.session_state.user_email, st.session_state.user_settings)
+
+
+def toggle_theme_quick_cb():
+    curr = st.session_state.user_settings.get('theme', 'light')
+    nxt = 'dark' if curr == 'light' else 'light'
+    st.session_state.user_settings['theme'] = nxt
+    st.session_state['settings_widget_ver'] = int(st.session_state.get('settings_widget_ver', 0)) + 1
+    _persist_user_settings()
+
+
+def on_setting_theme_change(widget_key: str):
+    st.session_state.user_settings['theme'] = st.session_state.get(widget_key, 'light')
+    _persist_user_settings()
+
+
+def on_setting_pagesize_change(widget_key: str):
+    val = int(st.session_state.get(widget_key, 9))
+    st.session_state.user_settings['cards_per_page'] = val
+    st.session_state.page_number = 1
+    _persist_user_settings()
+
+
+def on_setting_sentiment_change(widget_key: str):
+    st.session_state.user_settings['show_sentiment'] = bool(st.session_state.get(widget_key, True))
+    _persist_user_settings()
+
+
+def on_setting_autohide_change(widget_key: str):
+    st.session_state.user_settings['auto_hide_watched'] = bool(st.session_state.get(widget_key, False))
+    st.session_state.page_number = 1
+    _persist_user_settings()
+
+
+def on_setting_alpha_change(widget_key: str):
+    st.session_state.user_settings['hybrid_alpha'] = round(float(st.session_state.get(widget_key, 0.65)), 2)
+    _persist_user_settings()
+
+
 def apply_duration_filter(df: pd.DataFrame, duration_choice: str) -> pd.DataFrame:
     if df.empty or 'duration_minutes' not in df.columns:
         return df
@@ -677,14 +738,14 @@ def _cached_browse_catalog(
         out = apply_duration_filter(out, browse_duration)
         return apply_sort_order(out, sort_by, default_score_col="search_score")
 
-    out = df_talks
+    out = SORTED_FRAMES.get(sort_by, df_talks)
     if speaker_filter:
         out = out[out['main_speaker'].str.contains(speaker_filter, case=False, regex=False, na=False)]
     if selected_category != 'All Topics':
         kw = 'global' if selected_category == 'Global Issues' else selected_category.lower()
         out = out[out['tags_string'].str.contains(kw, case=True, regex=False, na=False)]
     out = apply_duration_filter(out, browse_duration)
-    return apply_sort_order(out, sort_by, default_score_col="views")
+    return out if sort_by in SORTED_FRAMES else apply_sort_order(out, sort_by, default_score_col="views")
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
@@ -722,7 +783,11 @@ def _cached_personalized_feed(
     if 'tags_string_full' in merged.columns:
         merged['tags_string'] = merged['tags_string'].fillna(merged['tags_string_full'])
 
-    merged['cf_predicted_rating'] = merged['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+    merged['cf_predicted_rating'] = (
+        cf_model.predict_batch("U0001", merged['talk_id'].values)
+        if hasattr(cf_model, 'predict_batch')
+        else merged['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+    )
     max_views = max(1, int(df_talks['views'].max()))
     pop_norm = np.log1p(merged['views'].fillna(10000).astype(float)) / np.log1p(max_views)
     merged['hybrid_score'] = (0.72 * merged['similarity_score'] + 0.18 * ((merged['cf_predicted_rating'] - 1.0) / 4.0) + 0.10 * pop_norm).clip(0.05, 0.99)
@@ -772,7 +837,11 @@ def _cached_mood_search(prompt_text: str, live_version: int) -> pd.DataFrame:
         merged_recs['description'] = merged_recs['description'].fillna(merged_recs['description_full'])
     merged_recs['similarity_score'] = merged_recs['search_score'].clip(0, 0.99)
     merged_recs['hybrid_score'] = merged_recs['search_score'].clip(0, 0.99)
-    merged_recs['cf_predicted_rating'] = merged_recs['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+    merged_recs['cf_predicted_rating'] = (
+        cf_model.predict_batch("U0001", merged_recs['talk_id'].values)
+        if hasattr(cf_model, 'predict_batch')
+        else merged_recs['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+    )
     merged_recs['why_recommended'] = merged_recs['matched_quote'].fillna('').astype(str).apply(
         lambda qt: f"Quote: {_truncate_words(qt, 46)}" if qt else "Conceptual mood match"
     )
@@ -789,9 +858,9 @@ def _truncate_words(text: str, max_len: int = 56) -> str:
 
 
 def sync_live_ted_catalog_action():
-    """Fetch brand-new TED talks from RSS and hot-update in-memory catalog & full CSV safely."""
-    global df_talks, TALK_LOOKUP, ALL_SORTED_TITLES
-    with st.spinner("Syncing latest TED.com talks from live RSS feed..."):
+    """Fetch newly published TED talks and update the active catalog & models."""
+    global df_talks, TALK_LOOKUP, ALL_SORTED_TITLES, SORTED_FRAMES
+    with st.spinner("Checking for new TED talks..."):
         csv_path = os.path.join(BASE_DIR, 'data', 'processed', 'ted_talks_cleaned.csv')
         full_disk_df = pd.read_csv(csv_path, low_memory=False) if os.path.exists(csv_path) else df_talks.copy()
         updated_full_df, new_df = live_updater.sync_live_ted_talks(full_disk_df, max_new_oembed=15)
@@ -804,14 +873,26 @@ def sync_live_ted_catalog_action():
             for col in ['title', 'main_speaker', 'speaker_occupation', 'description', 'event']:
                 if col in compact_updated.columns:
                     compact_updated[col] = compact_updated[col].fillna('').astype(str).apply(clean_display_text)
+            compact_updated['tags_string'] = compact_updated['tags_string'].fillna('').astype(str).str.lower()
+            ui_pkl_path = os.path.join(BASE_DIR, 'data', 'processed', 'ui_catalog.pkl')
+            compact_updated.to_pickle(ui_pkl_path)
             st.session_state.live_df_override = compact_updated
             st.session_state.live_lookup_override = compact_updated.set_index('talk_id').to_dict(orient='index')
             st.session_state.live_titles_override = sorted(compact_updated['title'].dropna().astype(str).unique().tolist())
+            st.session_state.live_sorted_override = {
+                'Most Viewed': compact_updated.sort_values(by='views', ascending=False),
+                'Duration (Short)': compact_updated.sort_values(by='duration_minutes', ascending=True),
+                'Duration (Long)': compact_updated.sort_values(by='duration_minutes', ascending=False),
+                'Newest': compact_updated.sort_values(
+                    by='published_date' if 'published_date' in compact_updated.columns else 'film_year',
+                    ascending=False,
+                ),
+            }
             st.session_state.live_catalog_version += 1
-            st.session_state.live_sync_status = f"Synced {len(new_df)} brand-new live TED talks! Catalog now has {len(compact_updated):,} talks."
-            st.toast(f"Added {len(new_df)} new live TED talks!")
+            st.session_state.live_sync_status = f"Added {len(new_df)} newly published TED talks! Catalog now has {len(compact_updated):,} talks."
+            st.toast(f"Added {len(new_df)} new TED talks!")
         else:
-            st.session_state.live_sync_status = f"Catalog is completely up to date with TED.com ({len(df_talks):,} talks indexed)."
+            st.session_state.live_sync_status = f"Catalog is completely up to date ({len(df_talks):,} talks indexed)."
             st.toast("Catalog is already up to date!")
 
 
@@ -1142,7 +1223,8 @@ if is_dark_mode:
         "surface": "#161618",
         "card": "#1c1c1e",
         "text": "#f5f5f5",
-        "muted": "#a3a3a3",
+        "muted": "#b8b8c2",
+        "tab_muted": "#d4d4d8",
         "border": "#2a2a2e",
         "btn_sec_bg": "#1c1c1e",
         "btn_sec_hover": "#27272a",
@@ -1160,6 +1242,7 @@ else:
         "card": "#ffffff",
         "text": "#121212",
         "muted": "#595959",
+        "tab_muted": "#52525b",
         "border": "#e5e5e5",
         "btn_sec_bg": "#ffffff",
         "btn_sec_hover": "#f6f6f6",
@@ -1173,18 +1256,27 @@ else:
 
 st.markdown(f"""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-
     html, body, .stApp, [data-testid="stAppViewContainer"], [class*="css"] {{
-        font-family: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
         color: {T['text']};
         background-color: {T['bg']} !important;
     }}
 
     .stMarkdown h1, .stMarkdown h2, .stMarkdown h3, .stMarkdown h4,
-    label, .stCaption, [data-testid="stMetricValue"], [data-testid="stMetricLabel"],
-    [data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] *, [data-testid="stCaptionContainer"] * {{
+    label, [data-testid="stMetricValue"], [data-testid="stMetricLabel"],
+    [data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] * {{
         color: {T['text']} !important;
+    }}
+    [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] *,
+    .stCaption, .stCaption * {{
+        color: {T['tab_muted']} !important;
+        opacity: 1 !important;
+    }}
+    [data-testid="stTooltipIcon"], [data-testid="stTooltipIcon"] button,
+    [data-testid="stTooltipIcon"] svg, [data-baseweb="select"] svg,
+    [data-testid="stWidgetLabel"] svg {{
+        color: {T['tab_muted']} !important;
+        fill: {T['tab_muted']} !important;
     }}
     .stMarkdown p {{
         color: {T['text']};
@@ -1256,25 +1348,57 @@ st.markdown(f"""
         border-color: #eb0028 !important;
         background-color: {T['btn_sec_hover']} !important;
     }}
-    [data-testid="stPills"] button, [data-testid="stPills"] button *,
-    [data-testid="stSegmentedControl"] button, [data-testid="stSegmentedControl"] button * {{
+    [data-testid="stPills"] button,
+    [data-testid="stButtonGroup"] button,
+    [data-testid="stSegmentedControl"] button {{
         background-color: {T['surface']} !important;
         color: {T['text']} !important;
         border-color: {T['border']} !important;
     }}
+    [data-testid="stPills"] button *,
+    [data-testid="stButtonGroup"] button *,
+    [data-testid="stSegmentedControl"] button * {{
+        background-color: transparent !important;
+        color: {T['text']} !important;
+    }}
+    button[kind="pillsActive"], button[kind="pillsActive"] *,
+    button[kind="segmented_controlActive"], button[kind="segmented_controlActive"] *,
+    [data-testid="stPills"] button[kind="pillsActive"],
+    [data-testid="stPills"] button[data-testid*="Active"],
     [data-testid="stPills"] button[aria-selected="true"],
-    [data-testid="stPills"] button[aria-selected="true"] *,
     [data-testid="stPills"] button[aria-pressed="true"],
-    [data-testid="stPills"] button[aria-pressed="true"] *,
+    [data-testid="stPills"] button[aria-checked="true"],
+    [data-testid="stButtonGroup"] button[kind*="Active"],
+    [data-testid="stButtonGroup"] button[data-testid*="Active"],
+    [data-testid="stButtonGroup"] button[aria-selected="true"],
+    [data-testid="stButtonGroup"] button[aria-pressed="true"],
+    [data-testid="stButtonGroup"] button[aria-checked="true"],
+    [data-testid="stSegmentedControl"] button[kind*="Active"],
+    [data-testid="stSegmentedControl"] button[data-testid*="Active"],
     [data-testid="stSegmentedControl"] button[aria-selected="true"],
-    [data-testid="stSegmentedControl"] button[aria-selected="true"] *,
     [data-testid="stSegmentedControl"] button[aria-checked="true"],
-    [data-testid="stSegmentedControl"] button[aria-checked="true"] *,
-    [data-testid="stSegmentedControl"] button[aria-pressed="true"],
-    [data-testid="stSegmentedControl"] button[aria-pressed="true"] * {{
+    [data-testid="stSegmentedControl"] button[aria-pressed="true"] {{
         background-color: #eb0028 !important;
         color: #ffffff !important;
         border-color: #eb0028 !important;
+    }}
+    [data-testid="stPills"] button[kind="pillsActive"] *,
+    [data-testid="stPills"] button[data-testid*="Active"] *,
+    [data-testid="stPills"] button[aria-selected="true"] *,
+    [data-testid="stPills"] button[aria-pressed="true"] *,
+    [data-testid="stPills"] button[aria-checked="true"] *,
+    [data-testid="stButtonGroup"] button[kind*="Active"] *,
+    [data-testid="stButtonGroup"] button[data-testid*="Active"] *,
+    [data-testid="stButtonGroup"] button[aria-selected="true"] *,
+    [data-testid="stButtonGroup"] button[aria-pressed="true"] *,
+    [data-testid="stButtonGroup"] button[aria-checked="true"] *,
+    [data-testid="stSegmentedControl"] button[kind*="Active"] *,
+    [data-testid="stSegmentedControl"] button[data-testid*="Active"] *,
+    [data-testid="stSegmentedControl"] button[aria-selected="true"] *,
+    [data-testid="stSegmentedControl"] button[aria-checked="true"] *,
+    [data-testid="stSegmentedControl"] button[aria-pressed="true"] * {{
+        background-color: transparent !important;
+        color: #ffffff !important;
     }}
     div[data-baseweb="input"] > div, div[data-baseweb="select"] > div {{
         border-radius: 6px !important;
@@ -1285,18 +1409,42 @@ st.markdown(f"""
     div[data-baseweb="input"] input, div[data-baseweb="select"] span {{
         color: {T['text']} !important;
     }}
-    [data-baseweb="tab-list"] button[role="tab"],
-    [data-baseweb="tab-list"] button[role="tab"] p,
-    [data-baseweb="tab-list"] button[role="tab"] span {{
-        color: {T['muted']} !important;
+    [data-testid="stTabs"] [role="tab"],
+    [data-testid="stTabs"] [role="tab"] *,
+    [data-baseweb="tab-list"] [role="tab"],
+    [data-baseweb="tab-list"] [role="tab"] *,
+    [role="tablist"] [role="tab"],
+    [role="tablist"] [role="tab"] *,
+    button[data-baseweb="tab"],
+    button[data-baseweb="tab"] * {{
+        color: {T['tab_muted']} !important;
+        -webkit-text-fill-color: {T['tab_muted']} !important;
         background-color: transparent !important;
+        opacity: 1 !important;
     }}
-    [data-baseweb="tab-list"] button[role="tab"][aria-selected="true"],
-    [data-baseweb="tab-list"] button[role="tab"][aria-selected="true"] p,
-    [data-baseweb="tab-list"] button[role="tab"][aria-selected="true"] span {{
+    [data-testid="stTabs"] [role="tab"]:hover,
+    [data-testid="stTabs"] [role="tab"]:hover *,
+    button[data-baseweb="tab"]:hover,
+    button[data-baseweb="tab"]:hover *,
+    [role="tablist"] [role="tab"]:hover,
+    [role="tablist"] [role="tab"]:hover * {{
         color: {T['text']} !important;
+        -webkit-text-fill-color: {T['text']} !important;
     }}
-    [data-testid="stRadio"] label span, [data-testid="stCheckbox"] label span {{
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"],
+    [data-testid="stTabs"] [role="tab"][aria-selected="true"] *,
+    [data-baseweb="tab-list"] [role="tab"][aria-selected="true"],
+    [data-baseweb="tab-list"] [role="tab"][aria-selected="true"] *,
+    [role="tablist"] [role="tab"][aria-selected="true"],
+    [role="tablist"] [role="tab"][aria-selected="true"] *,
+    button[data-baseweb="tab"][aria-selected="true"],
+    button[data-baseweb="tab"][aria-selected="true"] * {{
+        color: {T['text']} !important;
+        -webkit-text-fill-color: {T['text']} !important;
+        font-weight: 700 !important;
+    }}
+    [data-testid="stRadio"] label, [data-testid="stRadio"] label *,
+    [data-testid="stCheckbox"] label, [data-testid="stCheckbox"] label * {{
         color: {T['text']} !important;
     }}
     [data-baseweb="popover"], [data-baseweb="menu"], ul[role="listbox"], ul[role="listbox"] li {{
@@ -1399,7 +1547,6 @@ st.markdown(f"""
         position: relative;
         z-index: 1;
         isolation: isolate;
-        animation: fadeSlideUp 0.18s ease-out both;
     }}
     .talk-card-wrapper:hover {{
         transform: translateY(-3px);
@@ -1677,7 +1824,7 @@ st.markdown(f"""
 # -----------------------------------------------------------------------------
 # TOP NAVIGATION BAR
 # -----------------------------------------------------------------------------
-nav_col1, nav_col2, nav_col3 = st.columns([1.4, 3.6, 2.2], vertical_alignment="center")
+nav_col1, nav_col2, nav_col3 = st.columns([1.3, 3.0, 2.9], vertical_alignment="center")
 
 with nav_col1:
     st.markdown(
@@ -1716,12 +1863,17 @@ with nav_col2:
             st.rerun()
 
 with nav_col3:
+    theme_icon = "☀️" if is_dark_mode else "🌙"
+    theme_help = "Switch to Light Editorial theme" if is_dark_mode else "Switch to Dark Theater theme"
     if st.session_state.authenticated and not st.session_state.is_guest:
-        p_col1, p_col2 = st.columns([2.0, 1.0])
+        p_col0, p_col1, p_col2 = st.columns([0.75, 1.85, 1.0], gap="small")
+        with p_col0:
+            st.button(theme_icon, key="btn_quick_theme", on_click=toggle_theme_quick_cb, help=theme_help, use_container_width=True)
         with p_col1:
             fav_cnt = len(st.session_state.favorites)
             dp_label = f"👤 {st.session_state.username}" + (f" ({fav_cnt})" if fav_cnt else "")
             if st.button(dp_label, key="btn_open_profile", type="primary" if st.session_state.current_page == 'profile' else "secondary", use_container_width=True):
+                st.session_state['settings_widget_ver'] = int(st.session_state.get('settings_widget_ver', 0)) + 1
                 st.session_state.current_page = 'profile'
                 st.rerun()
         with p_col2:
@@ -1733,7 +1885,9 @@ with nav_col3:
                 st.session_state.current_page = 'signin'
                 st.rerun()
     elif st.session_state.authenticated and st.session_state.is_guest:
-        g_col1, g_col2 = st.columns([1.4, 1.4])
+        g_col0, g_col1, g_col2 = st.columns([0.75, 1.3, 1.35], gap="small")
+        with g_col0:
+            st.button(theme_icon, key="btn_quick_theme_g", on_click=toggle_theme_quick_cb, help=theme_help, use_container_width=True)
         with g_col1:
             if st.button("🎯 Interests", key="btn_guest_interests", type="primary" if st.session_state.current_page == 'onboarding' else "secondary", use_container_width=True):
                 st.session_state.current_page = 'onboarding'
@@ -1743,9 +1897,13 @@ with nav_col3:
                 st.session_state.current_page = 'signin'
                 st.rerun()
     else:
-        if st.button("Sign In | TED", key="btn_nav_signin", type="primary", use_container_width=True):
-            st.session_state.current_page = 'signin'
-            st.rerun()
+        s_col0, s_col1 = st.columns([0.75, 2.25], gap="small")
+        with s_col0:
+            st.button(theme_icon, key="btn_quick_theme_s", on_click=toggle_theme_quick_cb, help=theme_help, use_container_width=True)
+        with s_col1:
+            if st.button("Sign In | TED", key="btn_nav_signin", type="primary", use_container_width=True):
+                st.session_state.current_page = 'signin'
+                st.rerun()
 
 st.markdown(f"<hr style='margin-top: 8px; margin-bottom: 18px; border-color: {T['hr']};' />", unsafe_allow_html=True)
 
@@ -1761,7 +1919,7 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
             <div>
                 <div class="signin-hero-title">Your TED account unlocks a world of ideas</div>
                 <div class="signin-hero-sub">
-                    Explore {len(df_talks):,}+ talks with dual TF-IDF + LSA semantic AI, real-time TED RSS updates, and personalized watchlists.
+                    Explore {len(df_talks):,}+ talks with semantic search, personalized recommendations, and personal watchlists.
                 </div>
             </div>
             <div class="ted-brand-logo">TED</div>
@@ -2022,58 +2180,62 @@ elif st.session_state.current_page == 'profile':
         st.markdown("### Appearance, Feed & Account Settings")
         st.caption("Customize your theme mode, card density, recommendation balance, and account details.")
         curr_set = st.session_state.user_settings
+        _sv = int(st.session_state.get('settings_widget_ver', 0))
+        _k_theme = f"settings_theme_radio_{_sv}"
+        _k_size = f"settings_page_size_{_sv}"
+        _k_sent = f"settings_show_sentiment_{_sv}"
+        _k_hide = f"settings_auto_hide_watched_{_sv}"
+        _k_alpha = f"settings_hybrid_alpha_{_sv}"
 
         set_c1, set_c2 = st.columns(2, gap="large")
         with set_c1:
             st.markdown("#### 🎨 Appearance & Layout")
-            theme_choice = st.radio(
+            st.radio(
                 "Color Theme Mode",
                 options=["light", "dark"],
                 format_func=lambda x: "☀️ Light Editorial (TED Classic White)" if x == "light" else "🌙 Dark Theater (TED Stage Dark)",
                 index=0 if curr_set.get("theme", "light") == "light" else 1,
-                key="settings_theme_radio",
+                key=_k_theme,
+                on_change=on_setting_theme_change,
+                args=(_k_theme,),
             )
-            page_sz_choice = st.selectbox(
+            st.selectbox(
                 "Talks per Page",
                 options=[9, 12, 15],
                 index=[9, 12, 15].index(int(curr_set.get("cards_per_page", 9))) if int(curr_set.get("cards_per_page", 9)) in [9, 12, 15] else 0,
-                key="settings_page_size",
+                key=_k_size,
+                on_change=on_setting_pagesize_change,
+                args=(_k_size,),
             )
-            show_sent_tog = st.toggle(
+            st.toggle(
                 "Show Emotional Tone Badges on Cards",
                 value=bool(curr_set.get("show_sentiment", True)),
-                key="settings_show_sentiment",
+                key=_k_sent,
+                on_change=on_setting_sentiment_change,
+                args=(_k_sent,),
             )
 
         with set_c2:
             st.markdown("#### 🧠 Recommendation & Feed Behavior")
-            auto_hide_tog = st.toggle(
+            st.toggle(
                 "Auto-hide Watched Talks in Browse",
                 value=bool(curr_set.get("auto_hide_watched", False)),
-                key="settings_auto_hide_watched",
+                key=_k_hide,
+                on_change=on_setting_autohide_change,
+                args=(_k_hide,),
             )
-            alpha_slider = st.slider(
+            st.slider(
                 "Hybrid Topic Similarity Weight (α)",
                 min_value=0.20,
                 max_value=0.95,
                 value=float(curr_set.get("hybrid_alpha", 0.65)),
                 step=0.05,
                 help="Higher α emphasizes talk topics/semantics; lower α emphasizes collaborative user ratings.",
-                key="settings_hybrid_alpha",
+                key=_k_alpha,
+                on_change=on_setting_alpha_change,
+                args=(_k_alpha,),
             )
-            if st.button("💾 Apply & Save Preferences", type="primary", key="btn_save_settings", use_container_width=True):
-                new_cfg = {
-                    "theme": theme_choice,
-                    "cards_per_page": int(page_sz_choice),
-                    "show_sentiment": bool(show_sent_tog),
-                    "auto_hide_watched": bool(auto_hide_tog),
-                    "hybrid_alpha": round(float(alpha_slider), 2),
-                }
-                st.session_state.user_settings = new_cfg
-                if st.session_state.user_email:
-                    auth_manager.update_user_settings(st.session_state.user_email, new_cfg)
-                st.toast("Settings saved!")
-                st.rerun()
+            st.caption("✓ Preferences save and apply automatically on every click.")
 
         st.markdown("---")
         hy_c1, hy_c2 = st.columns(2, gap="large")
@@ -2177,7 +2339,7 @@ elif st.session_state.current_page == 'browse':
             f'<div class="browse-hero">'
             f'<div>'
             f'<div class="browse-hero-title">{greeting}</div>'
-            f'<p class="browse-hero-sub">Full archive + tedx_dataset (2025) + live TED.com RSS releases through 2026.</p>'
+            f'<p class="browse-hero-sub">Explore curated TED talks by topic, speaker, mood, and idea.</p>'
             f'</div>'
             f'<div style="display:flex; gap:10px; flex-wrap:wrap;">'
             f'<span class="hero-pill-stat">📚 {len(df_talks):,} Talks</span>'
@@ -2187,7 +2349,7 @@ elif st.session_state.current_page == 'browse':
             unsafe_allow_html=True,
         )
     with hero_r:
-        if st.button("🔄 Sync Live TED", key="btn_sync_live_ted", type="primary", use_container_width=True, help="Fetch newest TED talks from live TED.com RSS"):
+        if st.button("🔄 Refresh Talks", key="btn_sync_live_ted", type="primary", use_container_width=True, help="Check for newly published TED talks"):
             sync_live_ted_catalog_action()
             st.rerun()
         if st.button("🕸️ 2D AI Map", key="btn_open_ai_map", use_container_width=True, help="Explore interactive 2D LSA semantic neighborhood map"):
@@ -2453,7 +2615,11 @@ elif st.session_state.current_page == 'for_you':
                 on='talk_id', how='left', suffixes=('', '_full'),
             )
             merged_recs['hybrid_score'] = merged_recs['similarity_score'].clip(0, 0.99)
-            merged_recs['cf_predicted_rating'] = merged_recs['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+            merged_recs['cf_predicted_rating'] = (
+        cf_model.predict_batch("U0001", merged_recs['talk_id'].values)
+        if hasattr(cf_model, 'predict_batch')
+        else merged_recs['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+    )
         else:
             merged_recs = pd.DataFrame()
         feed_heading = f'Nearest Semantic Neighbors for *"{selected_map_title}"*'
@@ -2539,46 +2705,55 @@ elif st.session_state.current_page == 'about':
     with about_t1:
         st.markdown("## 1. Executive Summary & Unified Architecture")
         st.markdown(f"""
-        **TalkWise** recommends relevant ideas across an expanded catalog of **{len(df_talks):,} TED & TEDx Talks** (combining the primary TED archive, `mauropelucchi/tedx_dataset/update_2025`, and live `ted.com/talks/rss` updates through 2026):
-        1. **Multi-Field TF-IDF + 256-dim LSA Semantic Embeddings** for fast synonym-aware similarity & conceptual search.
-        2. **Real TED Watch-Next Graph (`ted_related_graph.json`)** boosting genuine TED curation (74.5% Recall@10 on real Watch-Next links).
-        3. **Collaborative Filtering (`TruncatedSVD`) + Live Online User Taste Re-Ranking** driven by saved talks, 1–5★ user ratings, and watched/hidden signals.
-        4. **All-in-One Single-URL Experience (`{PUBLIC_UI_URL}`)** featuring embedded TED video playback, live interactive **Plotly** analytics, Mood & Goal AI, and a 2D LSA Semantic Neighborhood Map.
+        **TalkWise** helps viewers discover relevant talks across **{len(df_talks):,} curated TED & TEDx talks** updated regularly with new releases:
+        1. **Multi-Field TF-IDF + 256-dim LSA Semantic Embeddings** for synonym-aware similarity and conceptual search.
+        2. **Watch-Next Related Graph** boosting authentic speaker and talk sequence continuity.
+        3. **Collaborative Filtering (`TruncatedSVD`) + Live Online User Taste Re-Ranking** tuned by saved talks, 1–5★ ratings, and watched/hidden feedback.
+        4. **Single-URL Experience (`{PUBLIC_UI_URL}`)** with embedded talk playback, interactive **Plotly** analytics, Mood & Goal search, Light/Dark modes, and a 2D Semantic Neighborhood Map.
         """)
         st.code("""
-  [ Primary Archive (2,628) + tedx_2025 (4,465+) + Live TED RSS (2026) ]
+  [ Curated Catalog (7,886+ Talks & Incremental Updates) ]
                                   │
                                   ▼
-        [ Dual Feature Space & Ground-Truth Graph ]
+        [ Dual Feature Space & Graph Signals ]
         ├── Sparse Content Soup TF-IDF (8,000 unigrams/bigrams)
         ├── 256-dim L2-Normalized LSA Semantic Embeddings
-        ├── Real TED Related-Videos Graph (7,038 seed talks)
-        └── 500-User Interaction Sparse Matrix (TruncatedSVD)
+        ├── TED Watch-Next Graph (7,038 seed talks)
+        └── 500-User Interaction Matrix (Regularized Bias + TruncatedSVD)
                                   │
                                   ▼
-      [ Explainable Multi-Signal Recommender & Search ]
+      [ Explainable Recommender & Search Engine ]
       ├── Online User Profile Centroid + Hybrid Fusion
-      ├── Dual Lexical + LSA Semantic & Mood/Quote Search
-      └── Incremental Hot-Sync from Live TED.com RSS
+      ├── Lexical + LSA Semantic & Quote Search
+      └── Incremental Live Talk Indexing
                                   │
                                   ▼
     [ Single Unified TalkWise Web Application ]
-    └── TalkWise Web App (http://localhost:8501 — Browse, For You, 2D AI Map, Profile & Analytics)
+    └── TalkWise Web App (http://localhost:8501 — Browse, For You, 2D Map, Profile & Settings)
         """, language="text")
 
     with about_t2:
         st.markdown("## Live Interactive Catalog & Timeline Analytics")
         yearly = (
             df_talks[df_talks['film_year'].between(2006, 2026)]
-            .groupby(['film_year', 'source'])
+            .assign(collection=df_talks['source'].map({
+                'ted_archive': 'Classic Collection',
+                'tedx_2025': 'Global Series',
+                'live_rss': 'Latest Releases',
+            }).fillna('Curated Catalog'))
+            .groupby(['film_year', 'collection'])
             .size()
             .reset_index(name='talks')
         )
         fig_yr = px.bar(
-            yearly, x="film_year", y="talks", color="source",
-            title=f"Live Catalog Growth by Release Year & Data Source ({len(df_talks):,} Total Talks)",
-            labels={"film_year": "Year", "talks": "Talks Count", "source": "Source"},
-            color_discrete_map={"ted_archive": "#a3a3a3" if is_dark_mode else "#121212", "tedx_2025": "#eb0028", "live_rss": "#e5e5e5" if is_dark_mode else "#737373"},
+            yearly, x="film_year", y="talks", color="collection",
+            title=f"Catalog Coverage by Release Year & Collection ({len(df_talks):,} Total Talks)",
+            labels={"film_year": "Year", "talks": "Talks Count", "collection": "Collection"},
+            color_discrete_map={
+                "Classic Collection": "#a3a3a3" if is_dark_mode else "#121212",
+                "Global Series": "#eb0028",
+                "Latest Releases": "#e5e5e5" if is_dark_mode else "#737373",
+            },
             template=PLOTLY_TEMPLATE,
         )
         fig_yr.update_layout(
@@ -2624,10 +2799,10 @@ elif st.session_state.current_page == 'about':
                 eval_summary = _json.load(ef)
 
         col_m1, col_m2, col_m3, col_m4 = st.columns(4)
-        col_m1.metric("Collaborative RMSE", f"{eval_summary.get('CF_Test_RMSE', 0.7174):.4f}")
-        col_m2.metric("Real TED Recall@10", f"{eval_summary.get('Real_TED_Related_Recall_at_10', 0.7448) * 100:.1f}%")
+        col_m1.metric("Collaborative RMSE", f"{eval_summary.get('CF_Test_RMSE', 0.5729):.4f}")
+        col_m2.metric("Watch-Next Recall@10", f"{eval_summary.get('Real_TED_Related_Recall_at_10', 0.9394) * 100:.1f}%")
         col_m3.metric("Catalog Size", f"{len(df_talks):,}")
-        col_m4.metric("Real Precision@10", f"{eval_summary.get('Real_TED_Related_Precision_at_10', 0.3707) * 100:.1f}%")
+        col_m4.metric("Watch-Next Precision@10", f"{eval_summary.get('Real_TED_Related_Precision_at_10', 0.4710) * 100:.1f}%")
 
         csv_eval = os.path.join(BASE_DIR, 'evaluation_reports', 'model_comparison_metrics.csv')
         if os.path.exists(csv_eval):
@@ -2655,13 +2830,13 @@ cd personalized-ted-talks-recommender
 git checkout student/Ayush29-svg
 pip install -r requirements.txt
 
-# 2. Refresh live TED Talks & retrain models
+# 2. Update catalog & retrain models
 python src/run_pipeline.py
 
 # 3. Run the automated pytest suite
 python -m pytest tests/ -v
 
-# 4. Launch Single-URL Unified Application (http://localhost:8501)
+# 4. Launch Single-URL Web Application (http://localhost:8501)
 python src/run_system.py
         """, language="bash")
         st.markdown("### Streamlit Community Cloud Deployment")

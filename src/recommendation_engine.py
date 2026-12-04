@@ -71,18 +71,23 @@ class ContentBasedRecommender:
         self.title_to_talk_id = {str(t).strip().lower(): int(tid) for t, tid in zip(self.titles, self.talk_ids)}
 
     def _compute_similarity_vector(self, idx: int) -> np.ndarray:
-        """Compute fast blended similarity across TF-IDF, LSA semantics, and TED Watch-Next links."""
+        """Compute fast blended similarity across TF-IDF, LSA semantics, speaker affinity, and Watch-Next links."""
         if self.soup_matrix is not None:
-            # Sparse CSR dot product (already L2-normalized by TfidfVectorizer)
             q_tfidf = self.soup_matrix[idx]
             tfidf_scores = (self.soup_matrix @ q_tfidf.T).toarray().ravel().astype(np.float32)
 
             if self.lsa_embeddings is not None:
                 lsa_f32 = self.lsa_embeddings.astype(np.float32)
                 lsa_scores = np.clip(lsa_f32 @ lsa_f32[idx], 0.0, 1.0)
-                blended = (0.62 * tfidf_scores) + (0.38 * lsa_scores)
+                blended = (0.55 * tfidf_scores) + (0.45 * lsa_scores)
             else:
                 blended = tfidf_scores
+
+            seed_speaker = str(self.speakers[idx]).strip().lower()
+            if seed_speaker:
+                for cand_i, cand_sp in enumerate(self.speakers):
+                    if cand_i != idx and str(cand_sp).strip().lower() == seed_speaker:
+                        blended[cand_i] += 0.06
 
             seed_tid = int(self.talk_ids[idx])
             rel_ids = self.related_graph.get(seed_tid, [])
@@ -90,7 +95,11 @@ class ContentBasedRecommender:
                 for r_tid in rel_ids:
                     r_idx = self.talk_id_to_idx.get(int(r_tid))
                     if r_idx is not None:
-                        blended[r_idx] = min(0.99, float(blended[r_idx]) + 0.16)
+                        blended[r_idx] = min(0.99, float(blended[r_idx]) + 0.28)
+                    for hop2_tid in self.related_graph.get(int(r_tid), [])[:6]:
+                        h2_idx = self.talk_id_to_idx.get(int(hop2_tid))
+                        if h2_idx is not None and h2_idx != idx:
+                            blended[h2_idx] = min(0.96, float(blended[h2_idx]) + 0.08)
             return np.clip(blended, 0.0, 1.0)
 
         if self.soup_sim_matrix is not None:
@@ -237,9 +246,9 @@ class ContentBasedRecommender:
 
 
 class CollaborativeFilteringRecommender:
-    """Matrix factorization using Truncated SVD for rating predictions."""
+    """Regularized user/item bias + Truncated SVD matrix factorization for rating prediction."""
 
-    def __init__(self, n_components=25, random_state=42):
+    def __init__(self, n_components=40, random_state=42):
         self.n_components = n_components
         self.random_state = random_state
         self.svd = TruncatedSVD(n_components=n_components, random_state=random_state)
@@ -256,17 +265,30 @@ class CollaborativeFilteringRecommender:
         self.talk_to_idx = talk_to_idx
         self.idx_to_talk = {idx: tid for tid, idx in talk_to_idx.items()}
 
-        dense = interaction_matrix.toarray()
+        dense = interaction_matrix.toarray().astype(np.float32)
         mask = dense > 0
         self.mean_rating = float(dense[mask].mean()) if mask.any() else 3.5
 
-        centered = dense.astype(np.float32).copy()
-        centered[mask] -= self.mean_rating
+        reg = 5.0
+        u_counts = mask.sum(axis=1).astype(np.float32)
+        u_sums = np.where(mask, dense - self.mean_rating, 0.0).sum(axis=1)
+        u_bias = u_sums / (u_counts + reg)
 
-        self.user_factors = self.svd.fit_transform(centered).astype(np.float32)
+        i_counts = mask.sum(axis=0).astype(np.float32)
+        i_sums = np.where(mask, dense - self.mean_rating - u_bias[:, None], 0.0).sum(axis=0)
+        i_bias = i_sums / (i_counts + reg)
+
+        baseline = self.mean_rating + u_bias[:, None] + i_bias[None, :]
+        residuals = np.where(mask, dense - baseline, 0.0).astype(np.float32)
+
+        eff_k = min(int(self.n_components), max(1, min(residuals.shape) - 1))
+        if eff_k != self.svd.n_components:
+            self.svd = TruncatedSVD(n_components=eff_k, random_state=self.random_state)
+
+        self.user_factors = self.svd.fit_transform(residuals).astype(np.float32)
         self.item_factors = self.svd.components_.astype(np.float32)
         self.predicted_ratings = np.clip(
-            np.dot(self.user_factors, self.item_factors) + self.mean_rating, 1.0, 5.0
+            baseline + np.dot(self.user_factors, self.item_factors), 1.0, 5.0
         ).astype(np.float32)
         return self
 
@@ -274,6 +296,17 @@ class CollaborativeFilteringRecommender:
         if user_id not in self.user_to_idx or talk_id not in self.talk_to_idx:
             return self.mean_rating
         return float(self.predicted_ratings[self.user_to_idx[user_id], self.talk_to_idx[talk_id]])
+
+    def predict_batch(self, user_id, talk_ids) -> np.ndarray:
+        """Vectorized rating prediction across an array of candidate talk IDs."""
+        if user_id not in self.user_to_idx:
+            return np.full(len(talk_ids), self.mean_rating, dtype=np.float32)
+        uidx = self.user_to_idx[user_id]
+        row = self.predicted_ratings[uidx]
+        return np.array(
+            [float(row[self.talk_to_idx[int(tid)]]) if int(tid) in self.talk_to_idx else self.mean_rating for tid in talk_ids],
+            dtype=np.float32,
+        )
 
     def recommend_for_user(self, user_id, df_talks, top_n=10, exclude_interacted=True, user_history=None):
         if user_id not in self.user_to_idx:
@@ -304,7 +337,7 @@ class HybridRecommender:
         self.alpha = alpha
 
     def recommend(self, user_id, query_talk_id, top_n=10, watched_talks=None):
-        candidates = self.content_model.recommend_by_talk_id(query_talk_id, top_n=max(40, top_n * 3))
+        candidates = self.content_model.recommend_by_talk_id(query_talk_id, top_n=max(60, top_n * 4))
         if candidates.empty:
             return pd.DataFrame()
 
@@ -325,7 +358,53 @@ class HybridRecommender:
                 'similarity_score': sim,
                 'cf_predicted_rating': round(cf_val, 2),
                 'hybrid_score': round(float(hybrid_score), 4),
-                'why_recommended': row.get('why_recommended', 'Semantic & taste match'),
+                'why_recommended': row.get('why_recommended', 'Topic & taste match'),
+            })
+        if not rows:
+            return pd.DataFrame()
+        return pd.DataFrame(rows).sort_values(by='hybrid_score', ascending=False).head(top_n)
+
+    def recommend_for_user(self, user_id, seed_history, top_n=10, watched_talks=None):
+        """Personalized user-level hybrid ranking uniting profile centroid semantics and CF SVD."""
+        watched_set = set(int(x) for x in (watched_talks or []))
+        prof_df = self.content_model.recommend_for_profile(
+            liked_ids=list(seed_history or []),
+            disliked_ids=list(watched_set),
+            top_n=max(80, top_n * 5),
+        )
+        sim_map = (
+            dict(zip(prof_df['talk_id'].astype(int), prof_df['similarity_score'].astype(float)))
+            if not prof_df.empty
+            else {}
+        )
+
+        # Include top CF candidates for full hybrid coverage
+        cand_ids = list(sim_map.keys())
+        if user_id in (self.cf_model.user_to_idx or {}):
+            uidx = self.cf_model.user_to_idx[user_id]
+            cf_row = self.cf_model.predicted_ratings[uidx]
+            top_cf_idx = np.argpartition(cf_row, -max(80, top_n * 5))[-max(80, top_n * 5):]
+            for cidx in top_cf_idx:
+                tid = int(self.cf_model.idx_to_talk[int(cidx)])
+                if tid not in watched_set and tid not in sim_map:
+                    cand_ids.append(tid)
+
+        rows = []
+        for tid in cand_ids:
+            if tid in watched_set or tid not in self.content_model.talk_id_to_idx:
+                continue
+            c_idx = self.content_model.talk_id_to_idx[tid]
+            sim = float(sim_map.get(tid, 0.20))
+            cf_val = self.cf_model.predict_rating(user_id, tid)
+            cf_norm = (cf_val - 1.0) / 4.0
+            hybrid_score = (self.alpha * sim) + ((1.0 - self.alpha) * cf_norm)
+            rows.append({
+                'talk_id': tid,
+                'title': str(self.content_model.titles[c_idx]),
+                'main_speaker': str(self.content_model.speakers[c_idx]),
+                'similarity_score': round(sim, 4),
+                'cf_predicted_rating': round(cf_val, 2),
+                'hybrid_score': round(float(hybrid_score), 4),
             })
         if not rows:
             return pd.DataFrame()
@@ -375,7 +454,7 @@ def train_and_evaluate_models():
 
     train_sparse = sparse.csr_matrix((train_ratings, (train_rows, train_cols)), shape=(n_users, n_talks), dtype=np.float32)
 
-    cf_eval = CollaborativeFilteringRecommender(n_components=25, random_state=42)
+    cf_eval = CollaborativeFilteringRecommender(n_components=40, random_state=42)
     cf_eval.fit(train_sparse, user_to_idx, talk_to_idx)
 
     test_actuals = test_df['rating'].values
@@ -384,10 +463,10 @@ def train_and_evaluate_models():
     logging.info(f"Collaborative Filtering Test RMSE: {rmse:.4f}")
 
     logging.info("Fitting Production CF Model on full interaction matrix...")
-    cf_prod = CollaborativeFilteringRecommender(n_components=25, random_state=42)
+    cf_prod = CollaborativeFilteringRecommender(n_components=40, random_state=42)
     cf_prod.fit(artifacts['interaction_sparse'], user_to_idx, talk_to_idx)
 
-    hybrid_model = HybridRecommender(content_model, cf_prod, alpha=0.65)
+    hybrid_model = HybridRecommender(content_model, cf_prod, alpha=0.50)
 
     saved_bundle = {
         'content_model': content_model,
@@ -397,8 +476,8 @@ def train_and_evaluate_models():
             'cf_test_rmse': round(float(rmse), 4),
             'n_train_interactions': int(len(train_df)),
             'n_test_interactions': int(len(test_df)),
-            'latent_components': 25,
-            'hybrid_alpha': 0.65,
+            'latent_components': 40,
+            'hybrid_alpha': 0.50,
             'catalog_size': int(len(df_talks)),
         }
     }

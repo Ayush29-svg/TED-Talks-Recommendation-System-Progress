@@ -46,6 +46,24 @@ def main():
     logging.info("\n--- [MILESTONE 3] STEP 6: EVALUATION METRICS & COMPARATIVE ANALYSIS ---")
     from evaluation_metrics import run_evaluation_suite
     eval_df, rating_metrics = run_evaluation_suite()
+
+    # Export ultra-fast binary UI catalog for instant app startup
+    import pandas as pd
+    import pickle
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ui_cols = [
+        'talk_id', 'title', 'main_speaker', 'speaker_occupation', 'description',
+        'duration_minutes', 'views', 'comments', 'tags_string', 'tags_list',
+        'dominant_sentiment', 'url', 'thumbnail_url', 'film_year', 'published_date',
+        'languages', 'event', 'source',
+    ]
+    cleaned_csv = os.path.join(base_dir, 'data', 'processed', 'ted_talks_cleaned.csv')
+    df_ui = pd.read_csv(cleaned_csv, usecols=lambda c: c in ui_cols, low_memory=False)
+    df_ui['tags_string'] = df_ui['tags_string'].fillna('').astype(str).str.lower()
+    ui_cache_path = os.path.join(base_dir, 'data', 'processed', 'ui_catalog.pkl')
+    with open(ui_cache_path, 'wb') as uf:
+        pickle.dump(df_ui, uf, protocol=pickle.HIGHEST_PROTOCOL)
+    logging.info(f"Saved compact binary UI catalog ({len(df_ui)} talks) to {ui_cache_path}")
     
     logging.info("\n" + "=" * 65)
     logging.info("MILESTONES 1, 2 & 3 PIPELINE COMPLETED SUCCESSFULLY!")

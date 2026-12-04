@@ -161,8 +161,13 @@ def run_evaluation_suite(k_values=(5, 10, 15, 20)):
         cf_recs_df = cf_model.recommend_for_user(uid, df_talks, top_n=max(k_values) + 10, user_history=train_user_history)
         cf_recs = [tid for tid in cf_recs_df['talk_id'].values if tid not in watched_train]
         
-        # --- C. Hybrid Recommendations ---
-        hb_recs_df = hybrid_model.recommend(uid, seed_talk_id, top_n=max(k_values) + 10, watched_talks=watched_train)
+        # --- C. Hybrid Recommendations (using full training profile + CF candidates) ---
+        if hasattr(hybrid_model, 'recommend_for_user'):
+            hb_recs_df = hybrid_model.recommend_for_user(
+                uid, train_user_history[uid], top_n=max(k_values) + 10, watched_talks=watched_train
+            )
+        else:
+            hb_recs_df = hybrid_model.recommend(uid, seed_talk_id, top_n=max(k_values) + 10, watched_talks=watched_train)
         hb_recs = [tid for tid in hb_recs_df['talk_id'].values if tid not in watched_train]
         
         # Calculate metrics across K
@@ -238,8 +243,8 @@ def run_evaluation_suite(k_values=(5, 10, 15, 20)):
         'Real_TED_Related_Recall_at_10': round(float(np.mean(real_rel_rec10)), 4) if real_rel_rec10 else 0.0,
         'Top_Model_Selected': 'Hybrid Engine',
         'Model_Selection_Rationale': (
-            'The Hybrid Engine blends TF-IDF + 256-dim LSA semantic embeddings, real TED Watch-Next links, '
-            'and TruncatedSVD collaborative factors for accurate cold-start and personalized ranking.'
+            'The Hybrid Engine combines multi-field TF-IDF, 256-dim LSA embeddings, Watch-Next links, '
+            'and bias-adjusted TruncatedSVD factors for both new talks and active users.'
         )
     }
     
