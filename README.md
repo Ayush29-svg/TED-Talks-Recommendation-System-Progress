@@ -49,7 +49,7 @@ Evaluated across **467 held-out test users** and **300 Watch-Next seed talks** o
 
 ```text
 ├── .streamlit/config.toml                   # Streamlit theme (#EB0028) & static serving config
-├── static/google_signin.html                # Top-level Google OAuth page for standalone cloud auth
+├── src/static/google_signin.html            # Top-level Google OAuth page for standalone cloud auth
 ├── data/
 │   ├── raw/                                 # Raw talk metadata and transcript inputs
 │   └── processed/

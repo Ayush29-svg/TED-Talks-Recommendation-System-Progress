@@ -1043,12 +1043,24 @@ def show_talk_details_dialog(talk_id: int):
             f'</div>',
             unsafe_allow_html=True,
         )
+    is_dark_dlg = st.session_state.get('user_settings', {}).get('theme', 'light') == 'dark'
+    dlg_t = {
+        "cat_bg": "#eb0028" if is_dark_dlg else "#121212",
+        "sent_bg": "rgba(235, 0, 40, 0.22)" if is_dark_dlg else "#fff0f2",
+        "sent_fg": "#fca5a5" if is_dark_dlg else "#eb0028",
+        "sent_bd": "rgba(235, 0, 40, 0.45)" if is_dark_dlg else "#fecdd3",
+        "box_bg": "#161618" if is_dark_dlg else "#f6f6f6",
+        "box_bd": "#2a2a2e" if is_dark_dlg else "#e5e5e5",
+        "lbl_fg": "#b8b8c2" if is_dark_dlg else "#595959",
+        "val_fg": "#f5f5f5" if is_dark_dlg else "#121212",
+    }
+
     with top_info_col:
         st.markdown(
             f'<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">'
-            f'<span style="background:#121212; color:#ffffff; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:700; letter-spacing:0.4px;">{html.escape(category.upper())}</span>'
-            f'<span style="background:#fff0f2; color:#eb0028; border:1px solid #fecdd3; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:700;">{html.escape(sentiment)}</span>'
-            f'<span style="background:#f6f6f6; color:#595959; border:1px solid #e5e5e5; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:600;">{html.escape(event)}</span>'
+            f'<span style="background:{dlg_t["cat_bg"]}; color:#ffffff; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:700; letter-spacing:0.4px;">{html.escape(category.upper())}</span>'
+            f'<span style="background:{dlg_t["sent_bg"]}; color:{dlg_t["sent_fg"]}; border:1px solid {dlg_t["sent_bd"]}; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:700;">{html.escape(sentiment)}</span>'
+            f'<span style="background:{dlg_t["box_bg"]}; color:{dlg_t["lbl_fg"]}; border:1px solid {dlg_t["box_bd"]}; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:600;">{html.escape(event)}</span>'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -1064,18 +1076,18 @@ def show_talk_details_dialog(talk_id: int):
         views_str = format_compact_views(talk.get('views', 0))
         st.markdown(
             f'<div style="display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; margin-top:10px;">'
-            f'<div style="background:#f6f6f6; border:1px solid #e5e5e5; border-radius:8px; padding:8px 10px;">'
-            f'<div style="font-size:0.68rem; color:#595959; font-weight:600; text-transform:uppercase;">Duration</div>'
-            f'<div style="font-size:0.95rem; font-weight:700; color:#121212; margin-top:2px;">{dur_str}</div></div>'
-            f'<div style="background:#f6f6f6; border:1px solid #e5e5e5; border-radius:8px; padding:8px 10px;">'
-            f'<div style="font-size:0.68rem; color:#595959; font-weight:600; text-transform:uppercase;">Views</div>'
-            f'<div style="font-size:0.95rem; font-weight:700; color:#121212; margin-top:2px;">{views_str}</div></div>'
-            f'<div style="background:#f6f6f6; border:1px solid #e5e5e5; border-radius:8px; padding:8px 10px;">'
-            f'<div style="font-size:0.68rem; color:#595959; font-weight:600; text-transform:uppercase;">Year</div>'
-            f'<div style="font-size:0.95rem; font-weight:700; color:#121212; margin-top:2px;">{year_str}</div></div>'
-            f'<div style="background:#f6f6f6; border:1px solid #e5e5e5; border-radius:8px; padding:8px 10px;">'
-            f'<div style="font-size:0.68rem; color:#595959; font-weight:600; text-transform:uppercase;">Languages</div>'
-            f'<div style="font-size:0.95rem; font-weight:700; color:#121212; margin-top:2px;">{langs_str}</div></div>'
+            f'<div style="background:{dlg_t["box_bg"]}; border:1px solid {dlg_t["box_bd"]}; border-radius:8px; padding:8px 10px;">'
+            f'<div style="font-size:0.68rem; color:{dlg_t["lbl_fg"]}; font-weight:600; text-transform:uppercase;">Duration</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:{dlg_t["val_fg"]}; margin-top:2px;">{dur_str}</div></div>'
+            f'<div style="background:{dlg_t["box_bg"]}; border:1px solid {dlg_t["box_bd"]}; border-radius:8px; padding:8px 10px;">'
+            f'<div style="font-size:0.68rem; color:{dlg_t["lbl_fg"]}; font-weight:600; text-transform:uppercase;">Views</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:{dlg_t["val_fg"]}; margin-top:2px;">{views_str}</div></div>'
+            f'<div style="background:{dlg_t["box_bg"]}; border:1px solid {dlg_t["box_bd"]}; border-radius:8px; padding:8px 10px;">'
+            f'<div style="font-size:0.68rem; color:{dlg_t["lbl_fg"]}; font-weight:600; text-transform:uppercase;">Year</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:{dlg_t["val_fg"]}; margin-top:2px;">{year_str}</div></div>'
+            f'<div style="background:{dlg_t["box_bg"]}; border:1px solid {dlg_t["box_bd"]}; border-radius:8px; padding:8px 10px;">'
+            f'<div style="font-size:0.68rem; color:{dlg_t["lbl_fg"]}; font-weight:600; text-transform:uppercase;">Languages</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:{dlg_t["val_fg"]}; margin-top:2px;">{langs_str}</div></div>'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -1090,7 +1102,6 @@ def show_talk_details_dialog(talk_id: int):
             unsafe_allow_html=True,
         )
 
-    is_dark_dlg = st.session_state.get('user_settings', {}).get('theme', 'light') == 'dark'
     dlg_plotly_tpl = "plotly_dark" if is_dark_dlg else "plotly_white"
     d_tab1, d_tab2, d_tab3 = st.tabs(["📝 Summary & Tags", "📊 Community Reactions", "▶ Watch Player"])
 
@@ -1499,21 +1510,28 @@ st.markdown(f"""
         -webkit-mask-image: none !important;
     }}
     div[role="dialog"] p,
-    div[role="dialog"] span,
     div[role="dialog"] label,
     div[role="dialog"] h1,
     div[role="dialog"] h2,
     div[role="dialog"] h3,
     div[role="dialog"] small,
-    div[role="dialog"] [data-testid="stMarkdownContainer"] *,
+    div[role="dialog"] [data-testid="stMarkdownContainer"] p,
     div[data-testid="stDialog"] p,
-    div[data-testid="stDialog"] span,
     div[data-testid="stDialog"] label,
     div[data-testid="stDialog"] h1,
     div[data-testid="stDialog"] h2,
     div[data-testid="stDialog"] h3,
-    div[data-testid="stDialog"] [data-testid="stMarkdownContainer"] * {{
+    div[data-testid="stDialog"] [data-testid="stMarkdownContainer"] p {{
         color: {T['text']} !important;
+    }}
+    div[role="dialog"] code,
+    div[data-testid="stDialog"] code,
+    .stCaption code {{
+        background-color: {T['surface']} !important;
+        color: {T['text']} !important;
+        border: 1px solid {T['border']} !important;
+        border-radius: 4px !important;
+        padding: 2px 6px !important;
     }}
     div[role="dialog"] button[kind="primary"] *,
     div[data-testid="stDialog"] button[kind="primary"] * {{
@@ -2271,6 +2289,7 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
             meta = firebase_auth.FIREBASE_PROVIDERS["google"]
             if is_oauth_redirect_reachable():
                 auth_url = f"{PUBLIC_API_URL}/auth/google?next={urllib.parse.quote(get_effective_ui_url(), safe='')}"
+                link_target = "_self"
             else:
                 fb_cfg = firebase_auth.get_firebase_web_config()
                 qs = urllib.parse.urlencode({
@@ -2281,8 +2300,9 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                     "appId": fb_cfg.get("appId", ""),
                 })
                 auth_url = f"app/static/google_signin.html?{qs}"
+                link_target = "_top"
             st.markdown(
-                f'<a href="{html.escape(auth_url)}" target="_self" style="'
+                f'<a href="{html.escape(auth_url)}" target="{link_target}" style="'
                 'display: flex; align-items: center; justify-content: center; gap: 10px;'
                 'width: 100%; padding: 11px 14px; border-radius: 6px;'
                 'background: #ffffff; color: #121212; border: 1px solid #d4d4d4;'
