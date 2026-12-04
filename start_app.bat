@@ -1,12 +1,11 @@
 @echo off
 title TalkWise - Personalized TED Talks Recommender
-cd /d "C:\Drivers\personalized-ted-talks-recommender"
+cd /d "%~dp0"
 
 echo ==============================================================
 echo   TALKWISE: PERSONALIZED TED TALKS RECOMMENDATION SYSTEM
 echo ==============================================================
-echo  Starting Streamlit Application...
-echo  Local URL: http://localhost:8501
+echo   Unified Web Application: http://localhost:8501
 echo ==============================================================
 
 "C:\Python314\python.exe" -m streamlit run src/app.py --server.port 8501 --browser.gatherUsageStats false

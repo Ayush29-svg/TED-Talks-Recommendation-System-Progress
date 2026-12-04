@@ -16,7 +16,7 @@ import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -395,7 +395,7 @@ def sync_live_ted_talks(df_existing: pd.DataFrame, max_new_oembed: int = 20) -> 
             existing_slugs.add(slug)
 
         sentiment, tags_str = infer_sentiment_and_tags(t_clean, str(r.get("description", "")))
-        pub_ts = int(r.get("published_date", int(datetime.utcnow().timestamp())))
+        pub_ts = int(r.get("published_date", int(datetime.now(timezone.utc).timestamp())))
         pub_dt = pd.to_datetime(pub_ts, unit="s", errors="coerce")
         dur_min = round(float(r.get("duration", 900)) / 60.0, 2)
         desc = str(r.get("description", "")).strip()

@@ -1,13 +1,11 @@
 @echo off
-title TalkWise System Launcher (FastAPI Backend + Streamlit UI)
-cd /d "C:\Drivers\personalized-ted-talks-recommender"
+title TalkWise - Unified Single-URL Launcher
+cd /d "%~dp0"
 
 echo ==============================================================
-echo   TALKWISE: FULL-STACK UNIFIED SYSTEM LAUNCHER
+echo   TALKWISE: PERSONALIZED TED TALKS RECOMMENDATION SYSTEM
 echo ==============================================================
-echo  1. FastAPI Backend REST API:  http://127.0.0.1:8000
-echo  2. Interactive Swagger Docs:  http://127.0.0.1:8000/docs
-echo  3. Streamlit Web Application: http://127.0.0.1:8501
+echo   Unified Web Application: http://localhost:8501
 echo ==============================================================
 
 "C:\Python314\python.exe" src\run_system.py

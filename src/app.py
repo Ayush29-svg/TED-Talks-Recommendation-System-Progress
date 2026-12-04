@@ -5,7 +5,7 @@ Full-Stack AI Application featuring:
 - Dual TF-IDF + 256-dim LSA Semantic Search & Mood/Goal Recommender
 - Explainable Hybrid Recommendations + Live Online Taste Re-Ranking
 - Firebase Authentication (Email/Password, Google Sign-In, Password Reset)
-- Live Interactive Plotly Analytics, Inline Video Embed, Animations & Gradio AI Lab Integration
+- Live Interactive Plotly Analytics, Inline Video Embed, Animations & 2D LSA Map
 Author: Ayush Gupta
 """
 import os
@@ -38,9 +38,22 @@ SRC_DIR = os.path.join(BASE_DIR, 'src')
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-API_BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000")
-PUBLIC_API_URL = os.environ.get("PUBLIC_API_URL", "http://localhost:8000")
-PUBLIC_UI_URL = os.environ.get("PUBLIC_UI_URL", "http://localhost:8501")
+def _read_config(key: str, default: str) -> str:
+    """Read config from environment variable or Streamlit secrets for cloud deployment."""
+    env_val = os.environ.get(key)
+    if env_val:
+        return str(env_val).strip()
+    try:
+        if key in st.secrets and st.secrets[key]:
+            return str(st.secrets[key]).strip()
+    except Exception:
+        pass
+    return default
+
+
+API_BASE_URL = _read_config("API_BASE_URL", "http://127.0.0.1:8000")
+PUBLIC_API_URL = _read_config("PUBLIC_API_URL", "http://localhost:8000")
+PUBLIC_UI_URL = _read_config("PUBLIC_UI_URL", "http://localhost:8501")
 
 # Import system modules
 try:
@@ -707,7 +720,7 @@ def show_talk_details_dialog(talk_id: int):
         tags = parse_tags_list(talk)
         if tags:
             tags_html = "".join(
-                f'<span style="display:inline-block; background:#f1f5f9; color:#475569; padding:4px 10px; border-radius:999px; font-size:0.78rem; font-weight:600; margin:0 6px 6px 0;">#{html.escape(t)}</span>'
+                f'<span style="display:inline-block; background:#f6f6f6; color:#262626; border:1px solid #e5e5e5; padding:4px 10px; border-radius:4px; font-size:0.78rem; font-weight:600; margin:0 6px 6px 0;">#{html.escape(t)}</span>'
                 for t in tags[:12]
             )
             st.markdown(f'<div style="margin-top:6px;">{tags_html}</div>', unsafe_allow_html=True)
@@ -1564,7 +1577,7 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
                     else:
                         st.error(reg_err)
 
-        st.markdown("<div style='text-align: center; margin: 14px 0; color: #94a3b8; font-size: 0.85rem;'>───────── Or continue with ─────────</div>", unsafe_allow_html=True)
+        st.markdown("<div style='text-align: center; margin: 14px 0; color: #737373; font-size: 0.85rem;'>───────── Or continue with ─────────</div>", unsafe_allow_html=True)
 
         if st.session_state.firebase_auth_error:
             st.error(st.session_state.firebase_auth_error)
@@ -1576,10 +1589,10 @@ if st.session_state.current_page == 'signin' or (not st.session_state.authentica
             st.markdown(
                 f'<a href="{html.escape(auth_url)}" target="_self" style="'
                 'display: flex; align-items: center; justify-content: center; gap: 10px;'
-                'width: 100%; padding: 11px 14px; border-radius: 10px;'
-                'background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1;'
+                'width: 100%; padding: 11px 14px; border-radius: 6px;'
+                'background: #ffffff; color: #121212; border: 1px solid #d4d4d4;'
                 'font-weight: 600; font-size: 0.93rem; text-decoration: none;'
-                'box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); margin-bottom: 10px;">'
+                'box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); margin-bottom: 10px;">'
                 f'{meta["icon_svg"]}<span>{html.escape(meta["button_text"])}</span></a>',
                 unsafe_allow_html=True,
             )
@@ -1610,9 +1623,9 @@ elif st.session_state.current_page == 'profile':
                 <div class="profile-avatar-large">{avatar_inner}</div>
                 <div>
                     <h2 style="margin: 0; font-size: 1.6rem; color: #ffffff;">{html.escape(st.session_state.user_name)}</h2>
-                    <div style="color: #94a3b8; font-size: 0.95rem; margin-top: 2px;">{html.escape(st.session_state.username)} &bull; {html.escape(st.session_state.user_email)}</div>
+                    <div style="color: #d4d4d4; font-size: 0.95rem; margin-top: 2px;">{html.escape(st.session_state.username)} &bull; {html.escape(st.session_state.user_email)}</div>
                     <div style="margin-top: 8px;">
-                        <span style="background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.4); padding: 3px 10px; border-radius: 12px; font-size: 0.78rem; font-weight: 600;">
+                        <span style="background: rgba(235, 0, 40, 0.18); color: #ffffff; border: 1px solid rgba(235, 0, 40, 0.55); padding: 3px 10px; border-radius: 4px; font-size: 0.78rem; font-weight: 600;">
                             ✔ Verified {html.escape(st.session_state.auth_provider)}
                         </span>
                     </div>
@@ -1924,7 +1937,7 @@ elif st.session_state.current_page == 'browse':
                 st.session_state.page_number = max(1, current_p - 1)
                 st.rerun()
         with p_info:
-            st.markdown(f"<div style='text-align: center; color: #64748b; font-size: 0.9rem; padding-top: 7px;'>Page <b>{current_p}</b> of <b>{total_pages}</b></div>", unsafe_allow_html=True)
+            st.markdown(f"<div style='text-align: center; color: #595959; font-size: 0.9rem; padding-top: 7px;'>Page <b>{current_p}</b> of <b>{total_pages}</b></div>", unsafe_allow_html=True)
         with p_next:
             if st.button("Next →", disabled=(current_p >= total_pages), use_container_width=True):
                 st.session_state.page_number = min(total_pages, current_p + 1)
@@ -1985,9 +1998,9 @@ elif st.session_state.current_page == 'for_you':
 
         st.markdown(
             f'<div class="seed-banner">'
-            f'<div style="font-size:0.74rem; text-transform:uppercase; letter-spacing:0.5px; color:#e62b1e; font-weight:700;">Seed Talk Reference</div>'
-            f'<div style="font-size:1.05rem; font-weight:700; color:#0f172a; margin-top:2px;">{html.escape(str(seed_match["title"]))}</div>'
-            f'<div style="font-size:0.84rem; color:#475569; margin-top:2px;">'
+            f'<div style="font-size:0.74rem; text-transform:uppercase; letter-spacing:0.5px; color:#eb0028; font-weight:700;">Seed Talk Reference</div>'
+            f'<div style="font-size:1.05rem; font-weight:700; color:#121212; margin-top:2px;">{html.escape(str(seed_match["title"]))}</div>'
+            f'<div style="font-size:0.84rem; color:#595959; margin-top:2px;">'
             f'{html.escape(str(seed_match["main_speaker"]))} &bull; {int(float(seed_match["duration_minutes"]))} min &bull; 👁 {format_compact_views(seed_match["views"])} views'
             f'</div></div>',
             unsafe_allow_html=True,
@@ -2146,7 +2159,7 @@ elif st.session_state.current_page == 'for_you':
         st.info("No matching recommendations found. Try saving a few talks or adjusting your prompt.")
 
 # -----------------------------------------------------------------------------
-# PAGE 6: ABOUT PROJECT + LIVE INTERACTIVE PLOTLY DASHBOARDS + GRADIO LAB
+# PAGE 6: ABOUT PROJECT + LIVE INTERACTIVE PLOTLY DASHBOARDS
 # -----------------------------------------------------------------------------
 elif st.session_state.current_page == 'about':
     st.markdown("# 💡 Personalized TED Talks Recommendation System")
@@ -2270,6 +2283,12 @@ python src/run_pipeline.py
 # 3. Run the automated pytest suite
 python -m pytest tests/ -v
 
-# 4. Launch Full Stack (FastAPI :8000 + Gradio Lab :8000/gradio + Streamlit :8501)
+# 4. Launch Single-URL Unified Application (http://localhost:8501)
 python src/run_system.py
         """, language="bash")
+        st.markdown("### Streamlit Community Cloud Deployment")
+        st.markdown(
+            "1. Push branch `student/Ayush29-svg` to GitHub.\n"
+            "2. Open **share.streamlit.io** → **New app**, select branch `student/Ayush29-svg`, and set Main file path to `src/app.py`.\n"
+            "3. Optionally configure `PUBLIC_UI_URL` and `PUBLIC_API_URL` in **App Settings → Secrets** if connecting an external OAuth backend."
+        )
