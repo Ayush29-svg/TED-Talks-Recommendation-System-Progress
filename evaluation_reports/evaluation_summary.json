@@ -1,0 +1,10 @@
+{
+    "CF_Test_RMSE": 0.5729,
+    "CF_Test_MAE": 0.4621,
+    "Evaluated_Users_Count": 467,
+    "Catalog_Size": 7886,
+    "Real_TED_Related_Precision_at_10": 0.471,
+    "Real_TED_Related_Recall_at_10": 0.9394,
+    "Top_Model_Selected": "Hybrid Engine",
+    "Model_Selection_Rationale": "The Hybrid Engine combines multi-field TF-IDF, 256-dim LSA embeddings, Watch-Next links, and bias-adjusted TruncatedSVD factors for both new talks and active users."
+}

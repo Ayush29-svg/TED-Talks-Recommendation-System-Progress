@@ -1,134 +1,145 @@
-# Personalized TED Talks Recommendation System
+# TalkWise — Personalized TED Talks Recommender
 
-A machine learning project designed to recommend relevant TED Talks based on content similarity (transcripts, tags, talk descriptions) and collaborative user engagement signals.
+TalkWise is a machine learning web application that helps viewers discover TED and TEDx talks matched to their topic interests, viewing history, mood prompts, and spoken quotes across a catalog of **7,886 talks**.
 
-Developed as part of the Springboard Internship Program.
-
----
-
-## Project Overview
-
-With thousands of TED Talks spanning diverse topics—such as technology, science, design, psychology, and global issues—it can be challenging for viewers to find talks matching their specific interests. 
-
-This project aims to build a hybrid recommendation engine combining:
-1. **Content-Based Filtering**: Recommends talks with similar subjects, transcripts, tags, and speakers using natural language processing.
-2. **Collaborative Filtering**: Suggests talks based on user watch histories, ratings, and shared interest profiles.
-3. **Streamlit Web Application**: An interactive interface allowing users to explore recommendations and filter by topic or speaker.
+- **Author & Branch:** **Ayush Gupta** (`student/Ayush29-svg`)
+- **Live App:** **https://talkwise-ted-recommender.streamlit.app/**
+- **License:** [MIT License](LICENSE)
 
 ---
 
-## Milestone 1: Data Collection & Data Preprocessing (Week 1–2)
+## Project at a Glance (The W-Framework)
 
-### Module 1: Data Collection
-- **Metadata (`ted_main.csv`)**: 2,628 talks containing 17 fields including title, speaker, speaker occupation, tags, views, comments, duration, publication date, and community ratings.
-- **Transcripts (`transcripts.csv`)**: 2,542 full verbatim transcripts mapped to talks by URL.
-- **Dataset Diversity**: Spans over 2,228 unique speakers, 1,513 occupations, and 423 unique topic tags.
-
-### Module 2: Data Exploration & Preprocessing
-- **Handling Missing Data**:
-  - Imputed missing transcripts (86 talks) using talk titles and descriptions to ensure 100% catalog coverage for recommendation models.
-  - Filled missing speaker occupations (6 talks) with `"Unknown"`.
-  - Zero missing values in the final processed dataset (43 columns).
-- **Text Normalization**:
-  - Stripped transcript sound cues such as `(Laughter)`, `(Applause)`, and `[Music]`.
-  - Converted text to lowercase, removed special characters, punctuation, and URLs.
-  - Filtered common English stopwords using scikit-learn's stopword dictionary.
-  - Built an aggregated `content_soup` feature combining title, speaker, occupation, tags, and description for vectorization in Milestone 2.
-- **Feature Engineering**:
-  - `duration_minutes`: Duration in minutes (mean: 13.73 mins, median: 14.06 mins).
-  - `transcript_word_count`: Word count per transcript (mean: 1,955 words).
-  - `words_per_minute`: Speaking rate pacing metric.
-  - `views_per_comment`: Audience discussion ratio.
-  - `tag_count`: Number of assigned topic tags (mean: 7.57 tags per talk).
-  - `dominant_sentiment`: Most frequent community rating sentiment (e.g., Inspiring, Informative, Fascinating).
-- **Collaborative Filtering Preparation**:
-  - Extracted community rating distributions into `talk_ratings_matrix.csv`.
-  - Generated a benchmark user-item interaction log (`user_item_interactions.csv`) with 18,323 ratings across 500 user profiles representing various interest groups (technology, science, arts, global issues, business, psychology).
+| Question | Answer in TalkWise |
+| :--- | :--- |
+| **What** | A single-URL personalized discovery platform combining Hybrid recommendations (Content TF-IDF/LSA + Watch-Next graph + Bias-SVD Collaborative Filtering) with Dual Semantic/Quote Search and live profile analytics. |
+| **Why** | Keyword filtering misses talks that discuss an idea using different phrasing, while pure collaborative filters fail on newly added talks. Combining dense semantic embeddings, graph continuity, and online taste re-ranking solves both. |
+| **Who** | Built for curious learners browsing by goal or mood, educators curating watchlists (with CSV/Markdown exports), and engineers inspecting recommendation metrics or extending the FastAPI service. |
+| **Where** | Runs standalone on a single port locally (`http://localhost:8501`), in the cloud via **Streamlit Community Cloud** (`src/app.py`), or inside any container host using the included `Dockerfile`. |
+| **When** | Heavy vectorization and SVD factorization run offline via `src/run_pipeline.py`; live user feedback (saves, 1–5★ ratings, watched/hidden flags, hybrid weight `α`) updates rankings immediately at runtime. |
+| **Which** | Powered by `scikit-learn` (8,000-term TF-IDF, 256-dim & 192-dim `TruncatedSVD`), `scipy` sparse matrices, `Plotly` interactive visualizations, `Streamlit` (`src/app.py`), `FastAPI` (`src/api.py`), and `pytest` (105 automated tests). |
 
 ---
 
-## Key Exploratory Findings
+## Key Capabilities
 
-1. **Talk Durations**: Most talks adhere closely to the classic 15–18 minute TED window, with a median duration of 14.06 minutes.
-2. **Top Topic Tags**: The most frequent tags are `technology` (727), `science` (567), `global issues` (501), `culture` (486), `design` (418), and `business` (348).
-3. **Audience Engagement**: Talk views and comments follow a right-skewed log-normal distribution. While median views are ~1.11 million, top talks reach over 40 million views.
-4. **Community Feedback**: The most common audience reactions across talks are *Inspiring* (2.1M+ votes), *Informative* (1.8M+ votes), and *Fascinating* (1.5M+ votes).
-
-Visualizations generated during EDA can be found in the [`eda_visualizations/`](eda_visualizations/) directory.
+1. **Multi-Signal Content Filtering**: Combines sublinear unigram/bigram TF-IDF vectors (8,000 features) with 256-dimensional LSA semantic embeddings, speaker continuity boosts, and Watch-Next graph connections (`ted_related_graph.json`).
+2. **Collaborative Filtering & Live Profile Re-Ranking**: Uses regularized user/item bias estimation (`reg = 5.0`) paired with `TruncatedSVD` (`k = 40`) on 22,059 user-talk ratings across 500 user profiles (`Test RMSE: 0.5729`, `MAE: 0.4621`). Signed-in users receive real-time profile centroid scoring updated by saves, 1–5★ ratings, and watched/hidden preferences.
+3. **Hybrid Recommendation Engine**: Blends content similarity and predicted collaborative affinity (`α = 0.50` offline default, adjustable live from `0.20` to `0.95` inside **Profile → Settings**).
+4. **Semantic & Quote Search**: Searches across single keywords, natural-language goals, and spoken quotes using dual lexical TF-IDF (10,000 features) + 192-dim LSA embeddings with duration and speaker filters.
+5. **Independent Single-URL Application (`src/app.py`)**: Styled around TED's editorial palette (`#EB0028`, `#FFFFFF`, `#121212`), offering one-click **Light Editorial** and **Dark Theater** themes, configurable page density (`9`, `12`, `15` talks), account registration & in-app password reset, guest exploration, embedded video playback, interactive **Plotly** charts, a **2D Semantic Neighborhood Map**, and automatic CSV/model rebuild fallbacks across cloud runtimes.
 
 ---
 
-## Repository Structure
+## Model Benchmarks
+
+Evaluated across **467 held-out test users** and **300 Watch-Next seed talks** on the 7,886-talk catalog ([evaluation_summary.json](evaluation_reports/evaluation_summary.json)):
+
+- **Catalog Size**: `7,886` talks
+- **Collaborative Test RMSE / MAE**: `0.5729` / `0.4621`
+- **Watch-Next Precision@10 / Recall@10**: `47.1%` (`0.4710`) / `93.9%` (`0.9394`)
+
+| Model | Precision@10 | Recall@10 | MAP@10 | NDCG@10 |
+| :--- | :---: | :---: | :---: | :---: |
+| **Content-Based** | 0.0026 | 0.0058 | 0.0028 | 0.0046 |
+| **Collaborative Filtering** | 0.0231 | 0.0324 | 0.0201 | 0.0474 |
+| **Hybrid Engine** | 0.0218 | 0.0307 | 0.0185 | 0.0443 |
+
+---
+
+## Project Structure
 
 ```text
+├── .github/workflows/keep_alive.yml         # Scheduled 24/7 health & WebSocket keep-alive ping
+├── .streamlit/config.toml                   # Streamlit theme (#EB0028) & static serving config
+├── src/static/google_signin.html            # Top-level Google OAuth page for standalone cloud auth
 ├── data/
-│   ├── raw/
-│   │   ├── ted_main.csv                     # Original talk metadata
-│   │   └── transcripts.csv                  # Original verbatim transcripts
+│   ├── raw/                                 # Raw talk metadata and transcript inputs
 │   └── processed/
-│       ├── ted_talks_cleaned.csv            # Cleaned dataset (43 features)
-│       ├── user_item_interactions.csv       # User interaction matrix for collaborative filtering
-│       ├── talk_ratings_matrix.csv          # Community ratings per talk across 14 categories
-│       └── data_summary_stats.json          # Data quality summary metrics
-├── eda_visualizations/                      # EDA charts and distribution plots
-├── notebooks/
-│   └── Milestone_1_EDA_and_Preprocessing.ipynb # Step-by-step EDA notebook
-├── src/
-│   ├── data_collection.py                   # Dataset ingestion script
-│   ├── data_preprocessing.py                # Preprocessing and text cleaning pipeline
-│   ├── eda_analysis.py                      # Exploratory plotting script
-│   └── run_milestone1.py                    # Pipeline runner
-├── requirements.txt                         # Python dependencies
+│       ├── ted_talks_cleaned.csv            # Cleaned 7,886-talk dataset
+│       ├── ui_catalog.pkl                   # Compact binary catalog cache for fast UI startup
+│       ├── ted_related_graph.json           # Watch-Next adjacency graph (7,038 seed talks)
+│       ├── user_item_interactions.csv       # 22,059 user-talk ratings across 500 users
+│       ├── talk_ratings_matrix.csv          # Community reaction counts per talk
+│       └── user_accounts.json               # Local account profiles, watchlists & settings
+├── docs/
+│   ├── PROJECT_DOCUMENTATION.md             # Architecture, W-questions & module design
+│   ├── TESTING_REPORT.md                    # W-questions testing theory & 105-test report
+│   ├── PRESENTATION_GUIDE_AND_QA.md         # 15-min SME PPT, live demo script & Q&A prep
+│   └── SUBMISSION_AND_STUDY_GUIDE.md        # Milestone tracker & file-by-file study guide
+├── eda_visualizations/                      # Exploratory dataset plots
+├── evaluation_reports/                      # Benchmark CSV, JSON & comparison figures
+├── models/
+│   ├── feature_artifacts.pkl                # TF-IDF vectorizers, CSR matrices, 256-dim LSA
+│   ├── recommendation_models.pkl            # Content, Collaborative & Hybrid engines
+│   └── search_model.pkl                     # TF-IDF + 192-dim LSA semantic search model
+├── notebooks/                               # Milestones 1–4 exploration, modeling & demo notebooks
 ├── LICENSE                                  # MIT License
-└── README.md                                # Project documentation
+├── src/
+│   ├── app.py                               # Independent single-URL Streamlit web app
+│   ├── api.py                               # Optional FastAPI REST service
+│   ├── auth_manager.py                      # Auth, password reset tokens, ratings & settings
+│   ├── firebase_auth.py                     # Firebase token check & Google OAuth helpers
+│   ├── live_updater.py                      # Incremental catalog updater & tag/tone inference
+│   ├── data_collection.py                   # Catalog ingestion step
+│   ├── data_preprocessing.py                # Text cleaning, imputation & rating matrix builder
+│   ├── eda_analysis.py                      # Exploratory visualization script
+│   ├── feature_engineering.py               # TF-IDF & LSA vectorization builder
+│   ├── recommendation_engine.py             # Content, Bias-SVD CF & Hybrid trainer
+│   ├── search_engine.py                     # Semantic & quote search trainer/runtime
+│   ├── evaluation_metrics.py                # Ranking & Watch-Next benchmark runner
+│   ├── run_pipeline.py                      # End-to-end training & UI cache builder
+│   └── run_system.py                        # Unified local launcher for API + UI
+├── tests/                                   # 12-file pytest suite (105 automated tests)
+├── Dockerfile                               # Container build for Render / HF Spaces / Cloud Run
+├── requirements.txt                         # Python package dependencies
+├── start_app.bat                            # Windows Streamlit launcher
+└── start_all.bat                            # Windows API + Streamlit launcher
 ```
 
 ---
 
-## Getting Started
+## Local Setup & Execution
 
-### 1. Clone the repository
+### 1. Clone and install dependencies
 ```bash
-git clone https://github.com/Ayush29-svg/TED-Talks-Recommendation-System-Progress.git
-cd TED-Talks-Recommendation-System-Progress
-```
-
-### 2. Set up virtual environment & install requirements
-```bash
-python -m venv venv
-# On Windows:
-venv\Scripts\activate
-# On macOS/Linux:
-source venv/bin/activate
-
+git clone https://github.com/springboardmentor620-ai/personalized-ted-talks-recommender.git
+cd personalized-ted-talks-recommender
+git checkout student/Ayush29-svg
 pip install -r requirements.txt
 ```
 
-### 3. Run the Milestone 1 Pipeline
-To re-run data collection, cleaning, and chart generation:
+### 2. Run the automated tests
 ```bash
-python src/run_milestone1.py
+python -B -m pytest tests/ -p no:cacheprovider -v
 ```
 
-### 4. Open the Jupyter Notebook
+### 3. Retrain models & rebuild caches (optional)
 ```bash
-jupyter notebook notebooks/Milestone_1_EDA_and_Preprocessing.ipynb
+python src/run_pipeline.py
 ```
+
+### 4. Start the application
+Run the standalone web app on one URL:
+```bash
+python -m streamlit run src/app.py --server.port 8501
+```
+Then open **http://localhost:8501**.
 
 ---
 
-## Next Steps: Milestone 2 (Week 3–4)
+## Deployment Guide
 
-- **Module 3: Feature Engineering and Vectorization**:
-  - Implement TF-IDF vectorization and word/sentence embeddings on `content_soup` and transcripts.
-  - Construct sparse user-item interaction matrices for collaborative filtering.
-- **Module 4: Recommendation Engine Development**:
-  - Develop content-based similarity models using cosine similarity.
-  - Implement collaborative filtering using Matrix Factorization (SVD / ALS).
-  - Design a hybrid recommendation model combining content and user preferences.
+### Option 1: Streamlit Community Cloud (Single-URL Cloud Deploy)
+1. Push your code to branch `student/Ayush29-svg`.
+2. Open **https://share.streamlit.io**, sign in with GitHub, and click **Create app** -> **Deploy a public app from GitHub**.
+3. Select the repository, branch `student/Ayush29-svg`, and set **Main file path** to `src/app.py`.
+4. Click **Deploy**. Sign-in, account registration, Firebase email password reset, serverless Google Sign-In (`?fb_id_token=` callback verified in-process), search, recommendations, 2D semantic maps, video playback, and Profile Settings all run inside `src/app.py` with automatic CSV/model rebuild fallbacks. *(Add your deployed `.streamlit.app` hostname under **Firebase Console -> Authentication -> Settings -> Authorized domains** for Google Sign-In popups.)*
 
----
-
-## Author
-**Ayush Gupta**  
-GitHub: [@Ayush29-svg](https://github.com/Ayush29-svg)
+### Option 2: Docker / Render / Cloud Run
+Build and run directly with the included `Dockerfile`:
+```bash
+docker build -t talkwise-app .
+docker run -p 8501:8501 talkwise-app
+```
+If deploying `src/api.py` separately for external Google OAuth redirects, set `PUBLIC_UI_URL`, `API_BASE_URL`, `PUBLIC_API_URL`, and `ALLOWED_REDIRECT_ORIGINS`, and register the deployed domain under **Firebase Console -> Authentication -> Settings -> Authorized domains**.

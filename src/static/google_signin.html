@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalkWise - Sign in with Google</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(145deg, #0b0b0c 0%, #171717 65%, #3d000a 100%);
+      color: #f5f5f5;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    .card {
+      width: 100%;
+      max-width: 430px;
+      background: #1c1c1e;
+      border: 1px solid #2a2a2e;
+      border-top: 4px solid #eb0028;
+      border-radius: 12px;
+      padding: 32px 28px;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+      text-align: center;
+    }
+    .brand {
+      font-size: 1.5rem;
+      font-weight: 900;
+      letter-spacing: -0.6px;
+      margin-bottom: 10px;
+    }
+    .badge {
+      background: #eb0028;
+      color: #fff;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-right: 6px;
+    }
+    h1 {
+      font-size: 1.2rem;
+      margin: 8px 0 6px;
+    }
+    p {
+      color: #b8b8c2;
+      font-size: 0.9rem;
+      line-height: 1.45;
+      margin: 0 0 20px;
+    }
+    .google-btn {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 6px;
+      border: 1px solid #d4d4d4;
+      background: #ffffff;
+      color: #121212;
+      font-weight: 600;
+      font-size: 0.95rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .google-btn:disabled {
+      opacity: 0.65;
+      cursor: wait;
+    }
+    .status {
+      margin-top: 16px;
+      font-size: 0.85rem;
+      line-height: 1.45;
+      color: #d4d4d8;
+      word-break: break-word;
+    }
+    .status.error {
+      color: #fca5a5;
+    }
+    .status.success {
+      color: #86efac;
+    }
+    .back-link {
+      display: inline-block;
+      margin-top: 18px;
+      color: #e5e5e5;
+      text-decoration: none;
+      font-size: 0.85rem;
+      border: 1px solid #3f3f46;
+      padding: 7px 14px;
+      border-radius: 6px;
+    }
+    .back-link:hover {
+      border-color: #eb0028;
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand"><span class="badge">TED</span>TalkWise</div>
+    <h1>Continue with Google</h1>
+    <p>Sign in with your Google account to unlock personalized recommendations and saved watchlists.</p>
+    <button id="googleBtn" class="google-btn" type="button">
+      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+      </svg>
+      <span>Continue with Google</span>
+    </button>
+    <div id="statusBox" class="status">Ready to authenticate with Google.</div>
+    <a id="backLink" class="back-link" href="/">← Back to TalkWise Sign In</a>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      getRedirectResult
+    } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+
+    const params = new URLSearchParams(window.location.search);
+    const inStreamlitCloudFrame = window.location.pathname.startsWith("/~/+/");
+    const nextBase = inStreamlitCloudFrame
+      ? (window.location.origin + "/~/+/")
+      : (params.get("next") || window.location.origin);
+    document.getElementById("backLink").href = nextBase;
+
+    const firebaseConfig = {
+      apiKey: params.get("apiKey") || "",
+      authDomain: params.get("authDomain") || "",
+      projectId: params.get("projectId") || "",
+      appId: params.get("appId") || "",
+    };
+
+    const btn = document.getElementById("googleBtn");
+    const statusBox = document.getElementById("statusBox");
+
+    function setStatus(msg, cls = "") {
+      statusBox.className = "status" + (cls ? " " + cls : "");
+      statusBox.textContent = msg;
+    }
+
+    function returnToApp(idToken) {
+      setStatus("Signed in! Redirecting back to TalkWise...", "success");
+      const target = new URL(nextBase);
+      target.searchParams.set("fb_id_token", idToken);
+      window.location.replace(target.toString());
+    }
+
+    if (!firebaseConfig.apiKey || !firebaseConfig.authDomain || !firebaseConfig.projectId) {
+      btn.disabled = true;
+      setStatus("Missing Firebase Web configuration parameters.", "error");
+    } else {
+      const app = initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+
+      getRedirectResult(auth)
+        .then(async (res) => {
+          if (res && res.user) {
+            btn.disabled = true;
+            returnToApp(await res.user.getIdToken());
+          }
+        })
+        .catch((err) => {
+          setStatus(err.message || "Google Sign-In redirect failed.", "error");
+        });
+
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        setStatus("Opening Google Sign-In...");
+        try {
+          const res = await signInWithPopup(auth, provider);
+          returnToApp(await res.user.getIdToken());
+        } catch (err) {
+          if (err && err.code === "auth/popup-blocked") {
+            setStatus("Popup blocked — switching to redirect sign-in...");
+            try {
+              await signInWithRedirect(auth, provider);
+              return;
+            } catch (redirErr) {
+              btn.disabled = false;
+              if (redirErr && redirErr.code === "auth/unauthorized-domain") {
+                setStatus(
+                  "Domain '" + window.location.hostname + "' is not authorized yet in Firebase project 'infosys-tedtalk-project' -> Authentication -> Settings -> Authorized domains.",
+                  "error"
+                );
+              } else {
+                setStatus((redirErr && redirErr.message) ? redirErr.message : "Google Sign-In redirect failed.", "error");
+              }
+              return;
+            }
+          }
+          btn.disabled = false;
+          if (err && err.code === "auth/unauthorized-domain") {
+            setStatus(
+              "Domain '" + window.location.hostname + "' is not authorized yet in Firebase project 'infosys-tedtalk-project' -> Authentication -> Settings -> Authorized domains.",
+              "error"
+            );
+          } else {
+            setStatus((err && err.message) ? err.message : "Google Sign-In failed.", "error");
+          }
+        }
+      });
+    }
+  </script>
+</body>
+</html>

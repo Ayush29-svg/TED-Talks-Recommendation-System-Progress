@@ -1,0 +1,46 @@
+name: TalkWise Cloud Keep-Alive & Health Check
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping TalkWise Streamlit Cloud app and open session stream
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          import socket
+          import ssl
+          import urllib.request
+
+          host = "talkwise-ted-recommender.streamlit.app"
+          for path in ("/~/+/_stcore/health", "/~/+/"):
+              req = urllib.request.Request(
+                  f"https://{host}{path}",
+                  headers={"User-Agent": "TalkWiseKeepAlive/1.0"},
+              )
+              with urllib.request.urlopen(req, timeout=25) as resp:
+                  print(path, "->", resp.status)
+
+          key = base64.b64encode(os.urandom(16)).decode("ascii")
+          ctx = ssl.create_default_context()
+          with socket.create_connection((host, 443), timeout=20) as raw:
+              with ctx.wrap_socket(raw, server_hostname=host) as sock:
+                  handshake = (
+                      f"GET /~/+/_stcore/stream HTTP/1.1\r\n"
+                      f"Host: {host}\r\n"
+                      f"Upgrade: websocket\r\n"
+                      f"Connection: Upgrade\r\n"
+                      f"Sec-WebSocket-Key: {key}\r\n"
+                      f"Sec-WebSocket-Version: 13\r\n"
+                      f"Origin: https://{host}\r\n\r\n"
+                  )
+                  sock.sendall(handshake.encode("ascii"))
+                  first_line = sock.recv(512).decode("utf-8", "ignore").splitlines()[0]
+                  print("WebSocket handshake:", first_line)
+          PY
