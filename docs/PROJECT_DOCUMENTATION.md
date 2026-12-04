@@ -1,75 +1,117 @@
 # TalkWise — Technical Project Documentation
 
+**Project:** Personalized TED Talks Recommendation System (TalkWise)  
 **Author:** Ayush Gupta  
-**Project:** Personalized TED Talks Recommendation System  
 **Branch:** `student/Ayush29-svg`
 
 ---
 
-## 1. Overview
+## 1. W-Questions Architecture Summary
 
-TalkWise indexes **7,886 TED and TEDx talks** and ranks recommendations using content metadata, spoken transcripts, Watch-Next relationships, and user rating history. Every interactive view—browsing, semantic search, mood discovery, 2D neighborhood exploration, embedded playback, and dark/light appearance settings—runs from one URL (`src/app.py`).
+Understanding the design decisions behind TalkWise starts with six core engineering questions:
+
+- **What problem does TalkWise solve?**  
+  Viewers navigating thousands of talks struggle to move beyond popularity lists. TalkWise indexes **7,886 talks** and matches viewers through multi-field text semantics, Watch-Next topic continuity, collaborative user ratings, mood/goal prompts, and quote fragments—delivered inside one unified web interface (`src/app.py`).
+- **Why combine Content-Based Filtering, Collaborative Filtering, and Semantic Search?**  
+  - *Content-Based alone* finds related themes and handles newly added talks immediately, even before any user has rated them, yet misses cross-topic popularity patterns.  
+  - *Collaborative Filtering alone* captures community taste from rating patterns (`22,059` interactions across `500` users) but suffers on unseen cold-start talks.  
+  - *Hybrid Blending + Online Taste Re-Ranking* merges both worlds cleanly while adapting immediately as a user saves, rates (1–5★), watches, or hides talks during a session.
+- **Who are the intended users and consumers?**  
+  1. *Viewers & Learners*: Discover curated talks tailored to selected interests, session duration, tone, and mood.  
+  2. *Researchers & Educators*: Inspect speaker topic neighborhoods on the 2D semantic map and export curated watchlists as CSV or Markdown.  
+  3. *Backend Consumers*: Query REST endpoints (`src/api.py`) for talk metadata, recommendations, authentication, and metrics.
+- **Where do data, models, and runtime state live?**  
+  - Cleaned corpus and interaction tables live in `data/processed/` (`ted_talks_cleaned.csv`, `ui_catalog.pkl`, `ted_related_graph.json`, `user_item_interactions.csv`).  
+  - Serialized artifacts live in `models/` (`feature_artifacts.pkl`, `recommendation_models.pkl`, `search_model.pkl`).  
+  - User accounts, preferences, watchlists, ratings, and password reset tokens are persisted safely via `src/auth_manager.py` in `data/processed/user_accounts.json`.
+- **When does each stage execute?**  
+  - *Offline Pipeline (`src/run_pipeline.py`)*: Ingestion, NLP cleaning, feature vectorization, model training, `ui_catalog.pkl` export, and benchmark chart generation.  
+  - *App Startup (`@st.cache_resource`)*: Loads `ui_catalog.pkl`, pre-sorted DataFrames (`BASE_SORTED_FRAMES`), pickled recommenders, and `search_model.pkl` once per server process (falling back automatically to CSV loading or live model retraining if an external cloud runtime mismatches pickle versions).  
+  - *Interactive Runtime*: Filters, single-click theme/page-size callbacks, vectorized collaborative predictions (`predict_batch`), and live user profile centroid updates execute in milliseconds per user interaction.
+- **Which design choices keep the system fast and independent?**  
+  - Storing `ui_catalog.pkl` (`7.27 MB`) cuts cold UI load time compared to parsing the full `32.86 MB` cleaned CSV.  
+  - Pre-sorting `BASE_SORTED_FRAMES` eliminates repeated DataFrame sorting across page changes and topic pills.  
+  - Embedding in-app registration and token-based Forgot Password reset directly inside `src/app.py` removes any hard requirement for a publicly exposed secondary API port during cloud deployment.
 
 ---
 
-## 2. Pipeline Architecture
+## 2. End-to-End Pipeline Architecture
 
 ```text
-[ Talk Catalog & Transcripts (7,886 Talks) ]
+[ Catalog Metadata & Transcripts (7,886 Talks) ]
                     │
                     ▼
-[ Data Preprocessing & Cleaning ]
-├── Cue stripping ((Laughter), [Applause]), URL cleanup, lowercase normalization
-├── Title + description imputation for talks missing raw transcripts
-├── Composite content_soup construction (title, speaker, occupation, tags, summary)
-└── 500-user rating matrix (22,059 ratings across 7,016 talks)
+[ Stage 1: Preprocessing (src/data_preprocessing.py) ]
+├── Strip spoken stage cues ((Laughter), [Applause]), URLs, and stray encoding artifacts
+├── Impute missing transcripts cleanly from talk titles + descriptions
+├── Construct weighted content_soup (title, speaker, occupation, tags, description)
+└── Structure 500-user rating matrix (22,059 ratings across 7,016 talks) & Watch-Next graph
                     │
                     ▼
-[ Feature Engineering & Model Serialization ]
-├── Content Soup TF-IDF (8,000 unigram/bigram features)
-├── 256-dim L2-normalized LSA semantic embeddings
-├── Watch-Next graph lookup (7,038 seed talks)
-├── Regularized Bias + TruncatedSVD Collaborative Filter (k = 40)
-├── Dual TF-IDF (10,000) + 192-dim LSA Semantic & Quote Search Engine
-└── Compact binary UI catalog cache (ui_catalog.pkl)
+[ Stage 2: Feature Engineering & Training (src/feature_engineering.py, recommendation_engine.py, search_engine.py) ]
+├── Content Soup TF-IDF (8,000 unigram/bigram sublinear features)
+├── 256-dim L2-normalized LSA Semantic Matrix (TruncatedSVD)
+├── Watch-Next Graph Lookup (7,038 seed talks; 1-hop & 2-hop continuity signals)
+├── Collaborative Filtering: Regularized User/Item Bias (reg=5.0) + TruncatedSVD (k=40)
+├── Dual Semantic & Quote Search: 10,000-term TF-IDF + 192-dim LSA + exact quote boosting
+└── Export ui_catalog.pkl + models/*.pkl + evaluation_reports/*
                     │
                     ▼
-[ Single-URL Web Application (src/app.py) ]
-├── Instant cached Browse & Semantic Search (Light Editorial / Dark Theater modes)
-├── Tailored For You, Similar Talk, Mood & Goal Finder & 2D LSA Scatter Map
-├── Embedded TED talk player, community vote charts & 1-5★ feedback
-└── Profile Watchlists (CSV/Markdown export), Learning DNA & Live Settings
+[ Stage 3: Independent Web App & Optional REST API (src/app.py, src/api.py) ]
+├── Auth: Email Sign-In, Registration, In-App Password Reset, Guest Explorer & optional Google OAuth
+├── Browse: Instant cached filtering (Topic pills, Duration, Sort, Speaker) & Semantic Search
+├── For You: Online Profile Vector, Seed Similarity, Mood & Goal AI, 2D LSA Scatter Map
+├── Interactive Modal: Embedded TED video, Community Vote breakdown & 1–5★ feedback
+└── Profile & Settings: Watchlist exports (CSV/Markdown), Learning DNA & single-click Light/Dark theme
 ```
 
 ---
 
-## 3. Core Algorithms & Evaluation Metrics
+## 3. Core Algorithms & Mathematical Details
 
-### Recommendation Strategies
-1. **Content-Based (`ContentBasedRecommender`)**: Computes cosine similarity over L2-normalized TF-IDF vectors (`55%`) and 256-dim LSA embeddings (`45%`), adds speaker continuity (`+0.06`), and propagates 1-hop (`+0.28`) and 2-hop (`+0.08`) Watch-Next connections.
-2. **Collaborative Filtering (`CollaborativeFilteringRecommender`)**: Estimates global mean plus L2-regularized user and item biases (`reg = 5.0`), applies `TruncatedSVD(n_components=40)` on residuals, and supports fast vectorized inference via `predict_batch()`.
-3. **Hybrid Engine (`HybridRecommender`)**: Blends normalized content similarity and predicted rating:
-   `HybridScore = alpha * Similarity + (1 - alpha) * ((r_hat - 1.0) / 4.0)`
+### Content-Based Recommender (`ContentBasedRecommender`)
+For a target seed talk $i$ (or weighted user profile centroid vector), similarity to candidate talk $j$ combines sparse lexical specificity and dense topical concepts:
 
-### Measured Offline Benchmarks (`evaluation_reports/evaluation_summary.json`)
-- **Evaluated Users**: `467` test users (80/20 interaction split)
+$$\text{Sim}_{\text{base}}(i, j) = 0.55 \cdot \cos(\mathbf{v}^{\text{tfidf}}_i, \mathbf{v}^{\text{tfidf}}_j) + 0.45 \cdot \cos(\mathbf{u}^{\text{lsa}}_i, \mathbf{u}^{\text{lsa}}_j)$$
+
+Additional domain boosts refine final ranking:
+- **Speaker continuity**: `+0.06` when `main_speaker` matches.
+- **Watch-Next graph proximity**: `+0.28` for direct 1-hop related links and `+0.08` for 2-hop neighbors.
+
+### Collaborative Filtering (`CollaborativeFilteringRecommender`)
+Explicit 1–5 ratings are decomposed into a regularized baseline plus low-rank latent factors:
+1. Global average $\mu$ over the training split (`80/20` per user/interactions).
+2. L2-regularized user bias $b_u$ and item bias $b_i$ (`reg = 5.0`) computed iteratively over observed entries.
+3. Mean-centered residuals factorized via `TruncatedSVD(n_components=40)`.
+4. Vectorized matrix reconstruction clipped to $[1.0, 5.0]$, exposed at inference time via single-item `predict_rating()` and vectorized `predict_batch()`.
+
+### Hybrid Fusion (`HybridRecommender`)
+Predicted ratings are min-max scaled from $[1.0, 5.0]$ to $[0.0, 1.0]$ and fused with content similarity:
+
+$$\text{HybridScore} = \alpha \cdot \text{ContentSimilarity} + (1 - \alpha) \cdot \frac{\hat{r}_{u,i} - 1.0}{4.0}$$
+
+Offline evaluation uses `alpha = 0.50`; logged-in users can tune `alpha` live between `0.20` and `0.95` from **Profile -> Settings**.
+
+---
+
+## 4. Measured Benchmarks
+
+Recorded after final retraining on **7,886 talks**, **467 held-out test users**, and **300 Watch-Next seed talks** ([evaluation_summary.json](../evaluation_reports/evaluation_summary.json), [model_comparison_metrics.csv](../evaluation_reports/model_comparison_metrics.csv)):
+
 - **Collaborative Test RMSE**: `0.5729` | **MAE**: `0.4621`
-- **Watch-Next Precision@10**: `0.4710` | **Watch-Next Recall@10**: `0.9394`
-- **Hybrid Engine NDCG@10**: `0.0443` (vs `0.0046` Content-Based, `0.0474` Collaborative Filtering)
+- **Watch-Next Precision@10**: `0.4710` (`47.1%`) | **Watch-Next Recall@10**: `0.9394` (`93.9%`)
+
+| Model | K=5 Precision / NDCG | K=10 Precision / NDCG | K=15 Precision / NDCG | K=20 Precision / NDCG |
+| :--- | :---: | :---: | :---: | :---: |
+| **Content-Based** | `0.0039` / `0.0045` | `0.0026` / `0.0046` | `0.0021` / `0.0050` | `0.0020` / `0.0057` |
+| **Collaborative Filtering** | `0.0355` / `0.0515` | `0.0231` / `0.0474` | `0.0191` / `0.0503` | `0.0155` / `0.0521` |
+| **Hybrid Engine** | `0.0313` / `0.0464` | `0.0218` / `0.0443` | `0.0178` / `0.0469` | `0.0145` / `0.0484` |
 
 ---
 
-## 4. Running & Deploying
+## 5. UI Reliability, Performance & Deployment
 
-### Local Execution
-```bash
-pip install -r requirements.txt
-python src/run_pipeline.py       # optional: retrain all models & rebuild ui_catalog.pkl
-python -B -m pytest tests/ -v   # run all 105 tests
-python -m streamlit run src/app.py --server.port 8501
-```
-
-### Streamlit Community Cloud Deployment
-1. Push branch `student/Ayush29-svg` to GitHub.
-2. Open https://share.streamlit.io, select repository `personalized-ted-talks-recommender`, branch `student/Ayush29-svg`, main file `src/app.py`, and deploy.
-3. Add `PUBLIC_UI_URL` to Streamlit App Secrets if sharing deep-links (`/?talk=<id>`), and authorize your app domain in Firebase Console if using Google Sign-In.
+- **Single-Click Settings Synchronization**: Every control inside **Profile -> Settings** (`Color Theme Mode`, `Talks per Page`, `Show Emotional Tone Badges`, `Auto-hide Watched Talks`, `Hybrid Weight α`) writes immediately via `on_change` handlers to JSON storage (`auth_manager.update_user_settings`) and bumps a monotonic `settings_widget_ver` counter across navigation so widget selections never revert when switching between **Browse** and **Profile**.
+- **Light Editorial & Dark Theater Modes**: Custom CSS targets base surfaces, tab lists (`[role="tab"]`, `[data-baseweb="tab"]`), captions, tooltip icons, active pills (`#EB0028`), and `Plotly` charts (`theme=None` with explicit text/legend colors).
+- **Cloud-Independent Execution**: `src/app.py` runs completely standalone without external localhost dependencies (`ensure_auth_backend_running()`, in-app Forgot Password token reset, dynamic `get_effective_ui_url()`, `ui_catalog.pkl` -> CSV fallback, and `recommendation_models.pkl` / `search_model.pkl` rebuild fallbacks).
+- **Container & Cloud Ready**: Deploy directly on Streamlit Community Cloud (`src/app.py` on branch `student/Ayush29-svg`) or build via [Dockerfile](../Dockerfile) for Render, Hugging Face Spaces, or Cloud Run.
