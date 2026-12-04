@@ -34,23 +34,17 @@ def is_api_healthy(url="http://127.0.0.1:8000/health", timeout=2):
         return False
 
 def start_backend():
-    """Start the FastAPI backend server with Uvicorn bound to both 127.0.0.1 and ::1."""
-    print("=" * 65)
-    print("🚀 Starting FastAPI Backend + Gradio AI Studio...")
-    print(f"📍 API will be available at: http://localhost:{API_PORT}")
-    print(f"📖 Swagger Documentation:   http://localhost:{API_PORT}/docs")
-    print(f"🤖 Gradio AI Studio:        http://localhost:{API_PORT}/gradio")
-    print("=" * 65)
+    """Start the FastAPI internal backend service silently for auth/API support."""
     env = os.environ.copy()
     env["API_PORT"] = str(API_PORT)
     cmd = [sys.executable, os.path.join("src", "api.py")]
     return subprocess.Popen(cmd, cwd=BASE_DIR, env=env)
 
 def start_frontend():
-    """Start the Streamlit frontend dashboard."""
+    """Start the single unified TalkWise web application on port 8501."""
     print("=" * 65)
-    print("🌐 Starting Streamlit Frontend Web Application...")
-    print(f"📍 Frontend will be available at: http://localhost:{UI_PORT}")
+    print("🌐 Starting TalkWise Unified Web Application...")
+    print(f"📍 Open single URL: http://localhost:{UI_PORT}")
     print("=" * 65)
     cmd = [
         sys.executable, "-m", "streamlit", "run", "src/app.py",

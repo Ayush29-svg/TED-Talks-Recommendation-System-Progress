@@ -21,6 +21,7 @@ import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from sklearn.decomposition import PCA
 
 # Configure page metadata and layout
 st.set_page_config(
@@ -40,7 +41,6 @@ if SRC_DIR not in sys.path:
 API_BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000")
 PUBLIC_API_URL = os.environ.get("PUBLIC_API_URL", "http://localhost:8000")
 PUBLIC_UI_URL = os.environ.get("PUBLIC_UI_URL", "http://localhost:8501")
-GRADIO_STUDIO_URL = os.environ.get("GRADIO_STUDIO_URL", f"{PUBLIC_API_URL}/gradio")
 
 # Import system modules
 try:
@@ -222,20 +222,20 @@ CATEGORY_IMAGE_POOLS = {
 }
 
 CATEGORY_GRADIENTS = {
-    'Technology': 'linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)',
-    'Science': 'linear-gradient(135deg, #064e3b 0%, #0284c7 100%)',
-    'Design': 'linear-gradient(135deg, #4c1d95 0%, #db2777 100%)',
-    'Business': 'linear-gradient(135deg, #1e293b 0%, #0f766e 100%)',
-    'Culture': 'linear-gradient(135deg, #7c2d12 0%, #dc2626 100%)',
-    'Global Issues': 'linear-gradient(135deg, #1e3a8a 0%, #0d9488 100%)',
-    'Health': 'linear-gradient(135deg, #065f46 0%, #10b981 100%)',
-    'Innovation': 'linear-gradient(135deg, #312e81 0%, #e11d48 100%)',
-    'Education': 'linear-gradient(135deg, #78350f 0%, #d97706 100%)',
-    'Psychology': 'linear-gradient(135deg, #581c87 0%, #7c3aed 100%)',
-    'Art': 'linear-gradient(135deg, #831843 0%, #f43f5e 100%)',
-    'Environment': 'linear-gradient(135deg, #14532d 0%, #16a34a 100%)',
-    'Creativity': 'linear-gradient(135deg, #701a75 0%, #ea580c 100%)',
-    'Default': 'linear-gradient(135deg, #0f172a 0%, #e62b1e 100%)',
+    'Technology': 'linear-gradient(135deg, #0a0a0a 0%, #262626 100%)',
+    'Science': 'linear-gradient(135deg, #121212 0%, #2d2d2d 100%)',
+    'Design': 'linear-gradient(135deg, #171717 0%, #3a0d12 100%)',
+    'Business': 'linear-gradient(135deg, #0d0d0d 0%, #262626 100%)',
+    'Culture': 'linear-gradient(135deg, #141414 0%, #450a0a 100%)',
+    'Global Issues': 'linear-gradient(135deg, #0a0a0a 0%, #2b2b2b 100%)',
+    'Health': 'linear-gradient(135deg, #121212 0%, #331015 100%)',
+    'Innovation': 'linear-gradient(135deg, #0a0a0a 0%, #3f0812 100%)',
+    'Education': 'linear-gradient(135deg, #171717 0%, #2e2e2e 100%)',
+    'Psychology': 'linear-gradient(135deg, #121212 0%, #380e14 100%)',
+    'Art': 'linear-gradient(135deg, #141414 0%, #4a0815 100%)',
+    'Environment': 'linear-gradient(135deg, #121212 0%, #282828 100%)',
+    'Creativity': 'linear-gradient(135deg, #0d0d0d 0%, #4d0a16 100%)',
+    'Default': 'linear-gradient(135deg, #000000 0%, #262626 100%)',
 }
 
 TOPIC_CATEGORIES = [
@@ -656,9 +656,9 @@ def show_talk_details_dialog(talk_id: int):
     with top_info_col:
         st.markdown(
             f'<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">'
-            f'<span style="background:#0f172a; color:#fff; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:700;">{html.escape(category.upper())}</span>'
-            f'<span style="background:#fef2f2; color:#dc2626; border:1px solid #fecaca; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:700;">✨ {html.escape(sentiment)}</span>'
-            f'<span style="background:#f1f5f9; color:#334155; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:600;">{html.escape(event)}</span>'
+            f'<span style="background:#121212; color:#ffffff; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:700; letter-spacing:0.4px;">{html.escape(category.upper())}</span>'
+            f'<span style="background:#fff0f2; color:#eb0028; border:1px solid #fecdd3; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:700;">{html.escape(sentiment)}</span>'
+            f'<span style="background:#f6f6f6; color:#595959; border:1px solid #e5e5e5; padding:3px 10px; border-radius:4px; font-size:0.74rem; font-weight:600;">{html.escape(event)}</span>'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -674,18 +674,18 @@ def show_talk_details_dialog(talk_id: int):
         views_str = format_compact_views(talk.get('views', 0))
         st.markdown(
             f'<div style="display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; margin-top:10px;">'
-            f'<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">'
-            f'<div style="font-size:0.68rem; color:#64748b; font-weight:600; text-transform:uppercase;">Duration</div>'
-            f'<div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-top:2px;">{dur_str}</div></div>'
-            f'<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">'
-            f'<div style="font-size:0.68rem; color:#64748b; font-weight:600; text-transform:uppercase;">Views</div>'
-            f'<div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-top:2px;">{views_str}</div></div>'
-            f'<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">'
-            f'<div style="font-size:0.68rem; color:#64748b; font-weight:600; text-transform:uppercase;">Year</div>'
-            f'<div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-top:2px;">{year_str}</div></div>'
-            f'<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px 10px;">'
-            f'<div style="font-size:0.68rem; color:#64748b; font-weight:600; text-transform:uppercase;">Languages</div>'
-            f'<div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-top:2px;">{langs_str}</div></div>'
+            f'<div style="background:#f6f6f6; border:1px solid #e5e5e5; border-radius:8px; padding:8px 10px;">'
+            f'<div style="font-size:0.68rem; color:#595959; font-weight:600; text-transform:uppercase;">Duration</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:#121212; margin-top:2px;">{dur_str}</div></div>'
+            f'<div style="background:#f6f6f6; border:1px solid #e5e5e5; border-radius:8px; padding:8px 10px;">'
+            f'<div style="font-size:0.68rem; color:#595959; font-weight:600; text-transform:uppercase;">Views</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:#121212; margin-top:2px;">{views_str}</div></div>'
+            f'<div style="background:#f6f6f6; border:1px solid #e5e5e5; border-radius:8px; padding:8px 10px;">'
+            f'<div style="font-size:0.68rem; color:#595959; font-weight:600; text-transform:uppercase;">Year</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:#121212; margin-top:2px;">{year_str}</div></div>'
+            f'<div style="background:#f6f6f6; border:1px solid #e5e5e5; border-radius:8px; padding:8px 10px;">'
+            f'<div style="font-size:0.68rem; color:#595959; font-weight:600; text-transform:uppercase;">Languages</div>'
+            f'<div style="font-size:0.95rem; font-weight:700; color:#121212; margin-top:2px;">{langs_str}</div></div>'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -694,7 +694,7 @@ def show_talk_details_dialog(talk_id: int):
     if rep_quote:
         clean_q = clean_display_text(str(rep_quote))
         st.markdown(
-            f'<div style="background:#f8fafc; border-left:4px solid #e62b1e; padding:10px 14px; border-radius:6px; margin:12px 0; color:#1e293b; font-style:italic;">'
+            f'<div style="background:#f6f6f6; border-left:4px solid #eb0028; padding:10px 14px; border-radius:4px; margin:12px 0; color:#121212; font-style:italic;">'
             f'💬 {html.escape(clean_q)}'
             f'</div>',
             unsafe_allow_html=True,
@@ -747,7 +747,7 @@ def show_talk_details_dialog(talk_id: int):
                     y='Reaction',
                     orientation='h',
                     color='Votes',
-                    color_continuous_scale=['#fca5a5', '#e62b1e'],
+                    color_continuous_scale=['#fca5a5', '#eb0028'],
                     title="Audience Community Reactions Breakdown",
                     template="plotly_white",
                 )
@@ -830,7 +830,7 @@ def render_talk_grid(
                     cf_score = float(talk.get('cf_predicted_rating', 4.2))
                     match_pct = int(round(h_score * 100))
                     badge_text = f"{match_pct}% Match"
-                    badge_color = "#e62b1e"
+                    badge_color = "#eb0028"
                     why_txt = str(talk.get('why_recommended') or '').strip()
                     if why_txt:
                         why_html = f'<div class="why-chip">💡 {html.escape(_truncate_words(why_txt, 58))}</div>'
@@ -924,14 +924,15 @@ if incoming_talk_param and str(incoming_talk_param).isdigit():
         show_talk_details_dialog(deep_tid)
 
 
-# Custom CSS styling + smooth keyframe animations & mobile breakpoints
+# Custom CSS styling aligned with official TED.com brand identity (#EB0028, #FFFFFF, #121212, #F6F6F6)
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 
     html, body, [class*="css"] {
-        font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-        color: #111827;
+        font-family: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        color: #121212;
+        background-color: #ffffff;
     }
 
     @keyframes fadeSlideUp {
@@ -939,13 +940,8 @@ st.markdown("""
         to { opacity: 1; transform: translateY(0); }
     }
 
-    @keyframes shimmerPulse {
-        0% { background-position: -400px 0; }
-        100% { background-position: 400px 0; }
-    }
-
     .block-container {
-        padding-top: 1.25rem !important;
+        padding-top: 1.1rem !important;
         padding-bottom: 3rem !important;
         max-width: 1320px !important;
     }
@@ -965,8 +961,9 @@ st.markdown("""
         opacity: 1 !important;
         mask-image: none !important;
         -webkit-mask-image: none !important;
-        border-radius: 16px !important;
-        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.30) !important;
+        border-radius: 12px !important;
+        border: 1px solid #e5e5e5 !important;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28) !important;
     }
     div[data-testid="stDialog"] div[role="dialog"] > div,
     div[data-testid="stDialog"] div[role="dialog"] > div > div {
@@ -976,35 +973,36 @@ st.markdown("""
     }
 
     .stButton > button {
-        border-radius: 10px !important;
+        border-radius: 6px !important;
         font-weight: 600 !important;
-        font-size: 0.77rem !important;
+        font-size: 0.78rem !important;
         transition: all 0.16s ease !important;
-        padding: 0.36rem 0.25rem !important;
+        padding: 0.38rem 0.45rem !important;
         white-space: nowrap !important;
     }
     .stButton > button[kind="primary"] {
-        background-color: #e62b1e !important;
-        border-color: #e62b1e !important;
+        background-color: #eb0028 !important;
+        border-color: #eb0028 !important;
         color: #ffffff !important;
-        box-shadow: 0 2px 6px rgba(230, 43, 30, 0.22) !important;
+        box-shadow: 0 2px 6px rgba(235, 0, 40, 0.22) !important;
     }
     .stButton > button[kind="primary"]:hover {
-        background-color: #cc2216 !important;
-        border-color: #cc2216 !important;
+        background-color: #c40022 !important;
+        border-color: #c40022 !important;
         transform: translateY(-1px);
     }
     .stButton > button[kind="secondary"] {
         background-color: #ffffff !important;
-        border: 1px solid #e2e8f0 !important;
-        color: #1e293b !important;
+        border: 1px solid #d4d4d4 !important;
+        color: #121212 !important;
     }
     .stButton > button[kind="secondary"]:hover {
-        border-color: #cbd5e1 !important;
-        background-color: #f8fafc !important;
+        border-color: #121212 !important;
+        background-color: #f6f6f6 !important;
     }
     div[data-baseweb="input"] > div, div[data-baseweb="select"] > div {
-        border-radius: 10px !important;
+        border-radius: 6px !important;
+        border-color: #d4d4d4 !important;
     }
 
     .talkwise-brand-wrap {
@@ -1014,25 +1012,35 @@ st.markdown("""
         line-height: 1.1;
     }
     .talkwise-logo {
-        font-size: 1.75rem;
-        font-weight: 800;
+        font-size: 1.55rem;
+        font-weight: 900;
         letter-spacing: -0.7px;
-        color: #0f172a;
+        color: #121212;
         display: inline-flex;
         align-items: center;
+        gap: 8px;
     }
-    .talkwise-logo span { color: #e62b1e; }
+    .ted-wordmark-badge {
+        background: #eb0028;
+        color: #ffffff;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-weight: 900;
+        font-size: 1.18rem;
+        letter-spacing: -0.8px;
+    }
     .talkwise-tagline {
         font-size: 0.72rem;
-        color: #64748b;
+        color: #595959;
         font-weight: 600;
         letter-spacing: 0.2px;
-        margin-top: 2px;
+        margin-top: 3px;
     }
 
     .browse-hero {
-        background: linear-gradient(135deg, #0f172a 0%, #1e293b 70%, #311014 100%);
-        border-radius: 16px;
+        background: linear-gradient(135deg, #000000 0%, #141414 75%, #2e0008 100%);
+        border-left: 5px solid #eb0028;
+        border-radius: 10px;
         padding: 20px 26px;
         color: #ffffff;
         margin-bottom: 18px;
@@ -1041,37 +1049,38 @@ st.markdown("""
         justify-content: space-between;
         flex-wrap: wrap;
         gap: 14px;
-        box-shadow: 0 8px 22px -6px rgba(15, 23, 42, 0.25);
+        box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.28);
         animation: fadeSlideUp 0.35s ease both;
     }
     .browse-hero-title {
-        font-size: 1.35rem;
+        font-size: 1.38rem;
         font-weight: 800;
         color: #ffffff;
         margin: 0 0 4px 0;
+        letter-spacing: -0.3px;
     }
     .browse-hero-sub {
         font-size: 0.88rem;
-        color: #cbd5e1;
+        color: #d4d4d4;
         margin: 0;
     }
     .hero-pill-stat {
-        background: rgba(255, 255, 255, 0.1);
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        padding: 7px 14px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        padding: 6px 14px;
         border-radius: 999px;
         font-size: 0.79rem;
         font-weight: 600;
-        color: #f8fafc;
+        color: #ffffff;
     }
 
     .talk-card-wrapper {
         background: #ffffff;
-        border-radius: 14px;
+        border-radius: 8px;
         overflow: hidden;
-        border: 1px solid #e2e8f0;
-        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
-        transition: all 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        border: 1px solid #e5e5e5;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+        transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
         display: flex;
         flex-direction: column;
         margin-bottom: 10px;
@@ -1081,9 +1090,9 @@ st.markdown("""
         animation: fadeSlideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
     }
     .talk-card-wrapper:hover {
-        transform: translateY(-4px);
-        box-shadow: 0 14px 26px -6px rgba(15, 23, 42, 0.12);
-        border-color: #cbd5e1;
+        transform: translateY(-3px);
+        box-shadow: 0 12px 24px -6px rgba(0, 0, 0, 0.14);
+        border-color: #121212;
     }
     .thumbnail-box {
         position: relative;
@@ -1091,7 +1100,7 @@ st.markdown("""
         height: 175px !important;
         min-height: 175px !important;
         max-height: 175px !important;
-        background-color: #0f172a;
+        background-color: #121212;
         overflow: hidden;
     }
     .thumbnail-img {
@@ -1099,7 +1108,7 @@ st.markdown("""
         height: 175px !important;
         object-fit: cover !important;
         display: block !important;
-        opacity: 0.95;
+        opacity: 0.96;
         transition: transform 0.35s ease;
     }
     .talk-card-wrapper:hover .thumbnail-img {
@@ -1109,63 +1118,64 @@ st.markdown("""
         position: absolute;
         top: 10px;
         left: 10px;
-        background: rgba(15, 23, 42, 0.86);
-        backdrop-filter: blur(6px);
+        background: rgba(0, 0, 0, 0.88);
+        backdrop-filter: blur(4px);
         color: #ffffff;
-        font-size: 0.69rem;
+        font-size: 0.68rem;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.6px;
-        padding: 4px 9px;
-        border-radius: 6px;
+        padding: 4px 8px;
+        border-radius: 4px;
     }
     .live-badge {
         position: absolute;
         top: 10px;
         right: 10px;
-        background: #059669;
+        background: #eb0028;
         color: #ffffff;
         font-size: 0.64rem;
         font-weight: 800;
         padding: 3px 7px;
-        border-radius: 5px;
-        letter-spacing: 0.5px;
+        border-radius: 4px;
+        letter-spacing: 0.6px;
     }
     .watched-badge {
         position: absolute;
         bottom: 8px;
         left: 10px;
-        background: rgba(15, 23, 42, 0.85);
-        color: #4ade80;
+        background: rgba(0, 0, 0, 0.88);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.25);
         font-size: 0.68rem;
         font-weight: 700;
         padding: 2px 7px;
-        border-radius: 5px;
+        border-radius: 4px;
     }
     .duration-badge {
         position: absolute;
         bottom: 8px;
         right: 8px;
-        background: rgba(15, 23, 42, 0.84);
+        background: rgba(0, 0, 0, 0.86);
         backdrop-filter: blur(4px);
         color: #ffffff;
         font-size: 0.74rem;
         font-weight: 600;
         padding: 3px 8px;
-        border-radius: 6px;
+        border-radius: 4px;
         display: flex;
         align-items: center;
         gap: 4px;
     }
     .match-progress-track {
         width: 100%;
-        height: 4px;
-        background: #f1f5f9;
+        height: 3px;
+        background: #f0f0f0;
         overflow: hidden;
     }
     .match-progress-fill {
         height: 100%;
-        background: linear-gradient(90deg, #f97316, #e62b1e);
+        background: #eb0028;
         transition: width 0.5s ease-out;
     }
     .card-body {
@@ -1184,25 +1194,25 @@ st.markdown("""
     .speaker-label {
         font-size: 0.79rem;
         font-weight: 600;
-        color: #64748b;
+        color: #595959;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
     }
     .sentiment-chip {
         flex-shrink: 0;
-        background: #fef2f2;
-        color: #dc2626;
-        border: 1px solid #fecaca;
+        background: #f6f6f6;
+        color: #262626;
+        border: 1px solid #e5e5e5;
         font-size: 0.68rem;
         font-weight: 700;
         padding: 1px 7px;
-        border-radius: 999px;
+        border-radius: 4px;
     }
     .talk-headline {
-        font-size: 1.03rem;
+        font-size: 1.02rem;
         font-weight: 700;
-        color: #0f172a;
+        color: #121212;
         line-height: 1.35;
         margin-bottom: 6px;
         display: -webkit-box;
@@ -1212,13 +1222,13 @@ st.markdown("""
         min-height: 2.7em;
     }
     .why-chip {
-        background: #ecfdf5;
-        color: #065f46;
-        border: 1px solid #a7f3d0;
+        background: #fff0f2;
+        color: #9f001b;
+        border: 1px solid #fecdd3;
         font-size: 0.72rem;
         font-weight: 600;
         padding: 3px 8px;
-        border-radius: 6px;
+        border-radius: 4px;
         margin-bottom: 7px;
         white-space: nowrap;
         overflow: hidden;
@@ -1226,7 +1236,7 @@ st.markdown("""
     }
     .description-snip {
         font-size: 0.83rem;
-        color: #475569;
+        color: #595959;
         line-height: 1.48;
         margin-bottom: 10px;
         display: -webkit-box;
@@ -1236,20 +1246,20 @@ st.markdown("""
         min-height: 2.45em;
     }
     .quote-badge-box {
-        background-color: #f8fafc;
-        border-left: 3px solid #e62b1e;
+        background-color: #f6f6f6;
+        border-left: 3px solid #eb0028;
         padding: 7px 10px;
-        border-radius: 5px;
+        border-radius: 4px;
         font-size: 0.77rem;
         line-height: 1.42;
-        color: #334155;
+        color: #262626;
         font-style: italic;
         margin-bottom: 10px;
     }
     .match-meta-row {
         margin-bottom: 8px;
         font-size: 0.78rem;
-        color: #059669;
+        color: #121212;
         font-weight: 700;
     }
     .card-footer-stats {
@@ -1257,13 +1267,13 @@ st.markdown("""
         align-items: center;
         justify-content: space-between;
         padding-top: 10px;
-        border-top: 1px solid #f1f5f9;
+        border-top: 1px solid #ececec;
         font-size: 0.78rem;
-        color: #64748b;
+        color: #595959;
         font-weight: 500;
     }
     .watch-link {
-        color: #e62b1e !important;
+        color: #eb0028 !important;
         text-decoration: none;
         font-weight: 700;
         font-size: 0.82rem;
@@ -1271,61 +1281,63 @@ st.markdown("""
     .watch-link:hover { text-decoration: underline; }
 
     .signin-hero-panel {
-        background: linear-gradient(180deg, rgba(15,23,42,0.72) 0%, rgba(15,23,42,0.95) 100%), url('https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?w=900&auto=format&fit=crop&q=80');
+        background: linear-gradient(180deg, rgba(0,0,0,0.68) 0%, rgba(0,0,0,0.96) 100%), url('https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?w=900&auto=format&fit=crop&q=80');
         background-size: cover;
         background-position: center;
-        border-radius: 18px;
+        border-bottom: 5px solid #eb0028;
+        border-radius: 10px;
         min-height: 560px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
         padding: 42px;
-        color: white;
-        box-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.3);
+        color: #ffffff;
+        box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.35);
     }
-    .signin-hero-title { font-size: 2.3rem; font-weight: 800; line-height: 1.18; color: #ffffff; max-width: 350px; }
-    .signin-hero-sub { color: #cbd5e1; font-size: 0.96rem; max-width: 340px; margin-top: 14px; line-height: 1.5; }
-    .ted-brand-logo { font-size: 2.3rem; font-weight: 900; color: #e62b1e; letter-spacing: -1px; }
+    .signin-hero-title { font-size: 2.3rem; font-weight: 900; line-height: 1.15; color: #ffffff; max-width: 360px; letter-spacing: -0.6px; }
+    .signin-hero-sub { color: #d4d4d4; font-size: 0.96rem; max-width: 340px; margin-top: 14px; line-height: 1.5; }
+    .ted-brand-logo { font-size: 2.4rem; font-weight: 900; color: #eb0028; letter-spacing: -1.2px; }
 
     .profile-card {
-        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-        border-radius: 16px;
+        background: linear-gradient(135deg, #000000 0%, #171717 100%);
+        border-left: 5px solid #eb0028;
+        border-radius: 10px;
         padding: 28px;
-        color: white;
+        color: #ffffff;
         margin-bottom: 24px;
-        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12);
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.16);
     }
     .profile-avatar-large {
         width: 72px; height: 72px; border-radius: 50%;
-        background: linear-gradient(135deg, #e62b1e 0%, #f97316 100%);
-        color: white; display: flex; align-items: center; justify-content: center;
-        font-size: 2rem; font-weight: 800; box-shadow: 0 4px 10px rgba(230, 43, 30, 0.4);
+        background: #eb0028;
+        color: #ffffff; display: flex; align-items: center; justify-content: center;
+        font-size: 2rem; font-weight: 800; box-shadow: 0 4px 12px rgba(235, 0, 40, 0.45);
     }
     .stat-box {
         background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 8px;
         padding: 12px 18px;
         text-align: center;
     }
     .stat-val { font-size: 1.4rem; font-weight: 700; color: #ffffff; }
-    .stat-lbl { font-size: 0.76rem; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-lbl { font-size: 0.76rem; color: #d4d4d4; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
 
     .seed-banner {
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
-        border-left: 4px solid #e62b1e;
-        border-radius: 12px;
+        background: #f6f6f6;
+        border: 1px solid #e5e5e5;
+        border-left: 4px solid #eb0028;
+        border-radius: 8px;
         padding: 14px 18px;
         margin: 12px 0 18px 0;
     }
     .interest-chip {
         display: inline-block;
-        background: #fef2f2;
-        color: #b91c1c;
-        border: 1px solid #fecaca;
+        background: #fff0f2;
+        color: #9f001b;
+        border: 1px solid #fecdd3;
         padding: 4px 12px;
-        border-radius: 999px;
+        border-radius: 4px;
         font-size: 0.8rem;
         font-weight: 600;
         margin: 0 6px 6px 0;
@@ -1347,7 +1359,7 @@ nav_col1, nav_col2, nav_col3 = st.columns([1.4, 3.6, 2.2], vertical_alignment="c
 with nav_col1:
     st.markdown(
         '<div class="talkwise-brand-wrap">'
-        '<div class="talkwise-logo">TalkWise<span>.</span></div>'
+        '<div class="talkwise-logo"><span class="ted-wordmark-badge">TED</span>TalkWise</div>'
         '<div class="talkwise-tagline">Ideas Worth Recommending</div>'
         '</div>',
         unsafe_allow_html=True,
@@ -1412,7 +1424,7 @@ with nav_col3:
             st.session_state.current_page = 'signin'
             st.rerun()
 
-st.markdown("<hr style='margin-top: 8px; margin-bottom: 18px; border-color: #f1f5f9;' />", unsafe_allow_html=True)
+st.markdown("<hr style='margin-top: 8px; margin-bottom: 18px; border-color: #e5e5e5;' />", unsafe_allow_html=True)
 
 # -----------------------------------------------------------------------------
 # PAGE 1: SIGN IN / REGISTRATION / FIREBASE OAUTH
@@ -1653,13 +1665,21 @@ elif st.session_state.current_page == 'profile':
                 user_talks['primary_topic'] = user_talks['tags_string'].apply(get_primary_category)
                 topic_counts = user_talks['primary_topic'].value_counts().reset_index()
                 topic_counts.columns = ['Topic', 'Talks']
-                fig_t = px.pie(topic_counts, names='Topic', values='Talks', hole=0.45, title="Your Topic Exploration Mix", template="plotly_white")
+                fig_t = px.pie(
+                    topic_counts, names='Topic', values='Talks', hole=0.45,
+                    title="Your Topic Exploration Mix", template="plotly_white",
+                    color_discrete_sequence=['#eb0028', '#121212', '#595959', '#b91c1c', '#a3a3a3', '#262626'],
+                )
                 fig_t.update_layout(height=320, margin=dict(l=10, r=10, t=42, b=10))
                 st.plotly_chart(fig_t, use_container_width=True)
             with c_dna2:
                 sent_counts = user_talks['dominant_sentiment'].value_counts().reset_index()
                 sent_counts.columns = ['Tone', 'Count']
-                fig_s = px.bar(sent_counts, x='Tone', y='Count', color='Tone', title="Your Preferred Talk Vibe", template="plotly_white")
+                fig_s = px.bar(
+                    sent_counts, x='Tone', y='Count', color='Tone',
+                    title="Your Preferred Talk Vibe", template="plotly_white",
+                    color_discrete_sequence=['#eb0028', '#121212', '#595959', '#991b1b', '#737373'],
+                )
                 fig_s.update_layout(height=320, margin=dict(l=10, r=10, t=42, b=10), showlegend=False)
                 st.plotly_chart(fig_s, use_container_width=True)
 
@@ -1767,7 +1787,10 @@ elif st.session_state.current_page == 'browse':
         if st.button("🔄 Sync Live TED", key="btn_sync_live_ted", type="primary", use_container_width=True, help="Fetch newest TED talks from live TED.com RSS"):
             sync_live_ted_catalog_action()
             st.rerun()
-        st.link_button("🤖 Gradio AI Lab ↗", GRADIO_STUDIO_URL, use_container_width=True)
+        if st.button("🕸️ 2D AI Map", key="btn_open_ai_map", use_container_width=True, help="Explore interactive 2D LSA semantic neighborhood map"):
+            st.session_state.for_you_mode = '🕸️ 2D Semantic Map'
+            st.session_state.current_page = 'for_you'
+            st.rerun()
 
     if st.session_state.live_sync_status:
         st.success(st.session_state.live_sync_status)
@@ -1876,11 +1899,11 @@ elif st.session_state.current_page == 'browse':
         dur_note = f" &bull; {st.session_state.browse_duration}" if st.session_state.browse_duration != "Any Duration" else ""
         spk_note = f" &bull; Speaker: <b>{html.escape(st.session_state.speaker_filter)}</b>" if st.session_state.speaker_filter else ""
         if is_semantic_search:
-            st.markdown(f"<span style='color: #059669; font-size: 0.9rem;'>⚡ Dual TF-IDF + LSA Search for <b>\"{html.escape(st.session_state.search_query)}\"</b> &bull; Found <b>{total_results}</b> matches{dur_note}</span>", unsafe_allow_html=True)
+            st.markdown(f"<span style='color: #eb0028; font-size: 0.9rem; font-weight: 600;'>⚡ Dual TF-IDF + LSA Search for <b>\"{html.escape(st.session_state.search_query)}\"</b> &bull; Found <b>{total_results}</b> matches{dur_note}</span>", unsafe_allow_html=True)
         else:
-            st.markdown(f"<span style='color: #64748b; font-size: 0.9rem;'>Showing <b>{len(page_talks)}</b> of <b>{total_results:,}</b> talks in <b>{html.escape(st.session_state.selected_category)}</b>{dur_note}{spk_note}</span>", unsafe_allow_html=True)
+            st.markdown(f"<span style='color: #595959; font-size: 0.9rem;'>Showing <b>{len(page_talks)}</b> of <b>{total_results:,}</b> talks in <b>{html.escape(st.session_state.selected_category)}</b>{dur_note}{spk_note}</span>", unsafe_allow_html=True)
     with stat_col2:
-        st.markdown(f"<div style='text-align: right; color: #64748b; font-size: 0.9rem;'>Page <b>{current_p}</b> of <b>{total_pages}</b></div>", unsafe_allow_html=True)
+        st.markdown(f"<div style='text-align: right; color: #595959; font-size: 0.9rem;'>Page <b>{current_p}</b> of <b>{total_pages}</b></div>", unsafe_allow_html=True)
 
     st.markdown("<div style='margin-bottom: 10px;'></div>", unsafe_allow_html=True)
 
@@ -1930,22 +1953,25 @@ elif st.session_state.current_page == 'for_you':
 
     fy_mode = st.segmented_control(
         "Recommendation Mode",
-        options=['🎯 Tailored For You', '🔍 Similar to a Selected Talk', '🧠 Mood & Goal AI'],
+        options=['🎯 Tailored For You', '🔍 Similar to a Selected Talk', '🧠 Mood & Goal AI', '🕸️ 2D Semantic Map'],
         key="for_you_mode",
         label_visibility="collapsed",
     )
     if not fy_mode:
         fy_mode = '🎯 Tailored For You'
 
-    f1, f2, f3, f4 = st.columns(4)
-    with f1:
-        yt_sort = st.selectbox("Sort by", options=["Top Match", "Most Viewed", "Top Rated", "Newest"], index=0, key="fy_sort")
-    with f2:
-        yt_duration = st.selectbox("Duration", options=["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"], index=0, key="fy_dur")
-    with f3:
-        yt_tone = st.selectbox("Tone / Vibe", options=["All Tones", "Inspiring", "Informative", "Funny", "Fascinating", "Persuasive", "Courageous"], index=0, key="fy_tone")
-    with f4:
-        yt_topic = st.selectbox("Topic Category", options=["All Topics"] + TOPIC_CATEGORIES[1:], index=0, key="fy_topic")
+    if fy_mode != '🕸️ 2D Semantic Map':
+        f1, f2, f3, f4 = st.columns(4)
+        with f1:
+            yt_sort = st.selectbox("Sort by", options=["Top Match", "Most Viewed", "Top Rated", "Newest"], index=0, key="fy_sort")
+        with f2:
+            yt_duration = st.selectbox("Duration", options=["Any Duration", "Short (< 10 min)", "Medium (10–20 min)", "Long (> 20 min)"], index=0, key="fy_dur")
+        with f3:
+            yt_tone = st.selectbox("Tone / Vibe", options=["All Tones", "Inspiring", "Informative", "Funny", "Fascinating", "Persuasive", "Courageous"], index=0, key="fy_tone")
+        with f4:
+            yt_topic = st.selectbox("Topic Category", options=["All Topics"] + TOPIC_CATEGORIES[1:], index=0, key="fy_topic")
+    else:
+        yt_sort, yt_duration, yt_tone, yt_topic = "Top Match", "Any Duration", "All Tones", "All Topics"
 
     if fy_mode == '🔍 Similar to a Selected Talk':
         talk_titles = sorted(df_talks['title'].dropna().astype(str).unique().tolist())
@@ -2005,6 +2031,63 @@ elif st.session_state.current_page == 'for_you':
             merged_recs = pd.DataFrame()
         feed_heading = "AI Picks Matching Your Goal & Mood"
 
+    elif fy_mode == '🕸️ 2D Semantic Map':
+        talk_titles_map = sorted(df_talks['title'].dropna().astype(str).unique().tolist())
+        seed_row_m = df_talks[df_talks['talk_id'] == st.session_state.seed_talk_id]
+        seed_title_m = seed_row_m.iloc[0]['title'] if not seed_row_m.empty else talk_titles_map[0]
+        m_c1, m_c2 = st.columns([3.2, 1.0])
+        with m_c1:
+            selected_map_title = st.selectbox("🔭 Select Seed Talk to Map in 2D LSA Space:", options=talk_titles_map, index=talk_titles_map.index(seed_title_m) if seed_title_m in talk_titles_map else 0, key="map_seed_select")
+        with m_c2:
+            nbr_count = st.slider("Neighbors", 6, 24, 12, key="map_nbr_slider")
+        seed_map_tid = int(df_talks[df_talks['title'] == selected_map_title].iloc[0]['talk_id'])
+        st.session_state.seed_talk_id = seed_map_tid
+
+        recs_map = content_model.recommend_by_talk_id(seed_map_tid, top_n=nbr_count)
+        if not recs_map.empty and getattr(content_model, 'lsa_embeddings', None) is not None:
+            seed_idx_m = content_model.talk_id_to_idx[seed_map_tid]
+            rng = np.random.default_rng(42)
+            bg_idx = rng.choice(len(content_model.talk_ids), size=min(80, len(content_model.talk_ids)), replace=False)
+            rec_idx_m = [content_model.talk_id_to_idx[int(x)] for x in recs_map['talk_id'].values]
+            all_idx_m = [seed_idx_m] + rec_idx_m + [int(i) for i in bg_idx if i != seed_idx_m and i not in rec_idx_m]
+            coords = PCA(n_components=2, random_state=42).fit_transform(content_model.lsa_embeddings[all_idx_m].astype(np.float32))
+
+            sim_map = dict(zip(recs_map['talk_id'].astype(int), recs_map['similarity_score']))
+            why_map = dict(zip(recs_map['talk_id'].astype(int), recs_map['why_recommended']))
+            plot_rows = []
+            for pos, idx in enumerate(all_idx_m):
+                tid_m = int(content_model.talk_ids[idx])
+                if pos == 0:
+                    role, sim_v = "Seed Talk", 1.0
+                elif idx in rec_idx_m:
+                    role, sim_v = "Recommended Neighbor", float(sim_map.get(tid_m, 0.5))
+                else:
+                    role, sim_v = "Catalog Context", 0.22
+                plot_rows.append({
+                    "x": float(coords[pos, 0]), "y": float(coords[pos, 1]),
+                    "Title": str(content_model.titles[idx]), "Speaker": str(content_model.speakers[idx]),
+                    "Role": role, "Similarity": sim_v, "Reason": why_map.get(tid_m, "Catalog context"),
+                })
+            fig_lsa = px.scatter(
+                pd.DataFrame(plot_rows), x="x", y="y", color="Role", size="Similarity",
+                hover_name="Title", hover_data={"Speaker": True, "Similarity": ":.3f", "Reason": True, "x": False, "y": False},
+                color_discrete_map={"Seed Talk": "#eb0028", "Recommended Neighbor": "#121212", "Catalog Context": "#d4d4d4"},
+                title=f"2D LSA Semantic Neighborhood: {selected_map_title}", template="plotly_white",
+            )
+            fig_lsa.update_layout(height=420, margin=dict(l=15, r=15, t=42, b=15))
+            st.plotly_chart(fig_lsa, use_container_width=True)
+
+            merged_recs = pd.merge(
+                recs_map,
+                df_talks[['talk_id', 'description', 'speaker_occupation', 'url', 'thumbnail_url', 'duration_minutes', 'views', 'tags_string', 'dominant_sentiment', 'published_date', 'film_year', 'source']],
+                on='talk_id', how='left', suffixes=('', '_full'),
+            )
+            merged_recs['hybrid_score'] = merged_recs['similarity_score'].clip(0, 0.99)
+            merged_recs['cf_predicted_rating'] = merged_recs['talk_id'].apply(lambda tid: cf_model.predict_rating("U0001", int(tid)))
+        else:
+            merged_recs = pd.DataFrame()
+        feed_heading = f'Nearest Semantic Neighbors for *"{selected_map_title}"*'
+
     else:
         merged_recs = get_live_personalized_recommendations(
             interests=st.session_state.user_interests,
@@ -2038,6 +2121,23 @@ elif st.session_state.current_page == 'for_you':
         top_display = merged_recs.head(9)
         st.markdown(f"### Showing **{len(top_display)}** {feed_heading}")
 
+        if fy_mode == '🧠 Mood & Goal AI' and not top_display.empty:
+            fig_mood = px.scatter(
+                top_display,
+                x="duration_minutes",
+                y="hybrid_score",
+                size=np.log1p(top_display["views"].fillna(10000).astype(float)),
+                color="dominant_sentiment",
+                hover_name="title",
+                hover_data={"main_speaker": True, "duration_minutes": ":.1f", "hybrid_score": ":.3f"},
+                color_discrete_sequence=['#eb0028', '#121212', '#595959', '#991b1b', '#a3a3a3'],
+                title="AI Mood Relevance vs. Talk Duration",
+                labels={"duration_minutes": "Duration (Min)", "hybrid_score": "AI Match Score", "dominant_sentiment": "Tone"},
+                template="plotly_white",
+            )
+            fig_mood.update_layout(height=320, margin=dict(l=15, r=15, t=42, b=15))
+            st.plotly_chart(fig_mood, use_container_width=True)
+
         if top_display.empty:
             st.warning("No recommendations matched all active filters. Try widening Duration, Tone, or Topic filters.")
         else:
@@ -2055,22 +2155,21 @@ elif st.session_state.current_page == 'about':
     st.markdown("---")
 
     about_t1, about_t2, about_t3, about_t4 = st.tabs([
-        "🚀 Overview & Gradio Lab",
+        "🚀 Overview & Architecture",
         "📊 Live Catalog Graphs",
         "🧠 ML Pipeline & Benchmarks",
         "⚙️ Setup & Deployment",
     ])
 
     with about_t1:
-        st.markdown("## 1. Executive Summary & Upgraded Architecture")
+        st.markdown("## 1. Executive Summary & Unified Architecture")
         st.markdown(f"""
         **TalkWise** recommends relevant ideas across an expanded catalog of **{len(df_talks):,} TED & TEDx Talks** (combining the primary TED archive, `mauropelucchi/tedx_dataset/update_2025`, and live `ted.com/talks/rss` updates through 2026):
         1. **Multi-Field TF-IDF + 256-dim LSA Semantic Embeddings** for fast synonym-aware similarity & conceptual search.
         2. **Real TED Watch-Next Graph (`ted_related_graph.json`)** boosting genuine TED curation (74.5% Recall@10 on real Watch-Next links).
         3. **Collaborative Filtering (`TruncatedSVD`) + Live Online User Taste Re-Ranking** driven by saved talks, 1–5★ user ratings, and watched/hidden signals.
-        4. **Explainable Recommendations + Embedded Video Player + Live Plotly Charts + Gradio AI Studio**.
+        4. **All-in-One Single-URL Experience (`{PUBLIC_UI_URL}`)** featuring embedded TED video playback, live interactive **Plotly** analytics, Mood & Goal AI, and a 2D LSA Semantic Neighborhood Map.
         """)
-        st.link_button("🤖 Launch Interactive Gradio AI Studio (`/gradio`) ↗", GRADIO_STUDIO_URL, type="primary")
         st.code("""
   [ Primary Archive (2,628) + tedx_2025 (4,465+) + Live TED RSS (2026) ]
                                   │
@@ -2088,10 +2187,8 @@ elif st.session_state.current_page == 'about':
       └── Incremental Hot-Sync from Live TED.com RSS
                                   │
                                   ▼
-    [ Dual Interactive Web Frontends & REST API ]
-    ├── TalkWise Streamlit App (src/app.py on port 8501)
-    ├── Gradio AI & Semantic Map Lab (src/gradio_app.py at :8000/gradio)
-    └── FastAPI REST Backend + Firebase Auth (src/api.py on port 8000)
+    [ Single Unified TalkWise Web Application ]
+    └── TalkWise Web App (http://localhost:8501 — Browse, For You, 2D AI Map, Profile & Analytics)
         """, language="text")
 
     with about_t2:
@@ -2106,7 +2203,7 @@ elif st.session_state.current_page == 'about':
             yearly, x="film_year", y="talks", color="source",
             title=f"Live Catalog Growth by Release Year & Data Source ({len(df_talks):,} Total Talks)",
             labels={"film_year": "Year", "talks": "Talks Count", "source": "Source"},
-            color_discrete_map={"ted_archive": "#0f172a", "tedx_2025": "#e62b1e", "live_rss": "#059669"},
+            color_discrete_map={"ted_archive": "#121212", "tedx_2025": "#eb0028", "live_rss": "#737373"},
             template="plotly_white",
         )
         fig_yr.update_layout(barmode="stack", height=380, margin=dict(l=20, r=20, t=45, b=20))
@@ -2116,13 +2213,17 @@ elif st.session_state.current_page == 'about':
         with g_c1:
             sent_df = df_talks['dominant_sentiment'].value_counts().head(8).reset_index()
             sent_df.columns = ['Sentiment', 'Talks']
-            fig_sn = px.pie(sent_df, names='Sentiment', values='Talks', hole=0.4, title="Catalog Emotional Tone Distribution", template="plotly_white")
+            fig_sn = px.pie(
+                sent_df, names='Sentiment', values='Talks', hole=0.4,
+                title="Catalog Emotional Tone Distribution", template="plotly_white",
+                color_discrete_sequence=['#eb0028', '#121212', '#595959', '#b91c1c', '#a3a3a3', '#262626', '#dc2626', '#737373'],
+            )
             fig_sn.update_layout(height=340, margin=dict(l=10, r=10, t=45, b=10))
             st.plotly_chart(fig_sn, use_container_width=True)
         with g_c2:
             cat_series = df_talks['tags_string'].apply(get_primary_category).value_counts().reset_index()
             cat_series.columns = ['Category', 'Talks']
-            fig_cat = px.bar(cat_series.iloc[::-1], x='Talks', y='Category', orientation='h', color='Talks', color_continuous_scale=['#fca5a5', '#e62b1e'], title="Talks Across Core Topics", template="plotly_white")
+            fig_cat = px.bar(cat_series.iloc[::-1], x='Talks', y='Category', orientation='h', color='Talks', color_continuous_scale=['#fecdd3', '#eb0028'], title="Talks Across Core Topics", template="plotly_white")
             fig_cat.update_layout(height=340, margin=dict(l=10, r=10, t=45, b=10), coloraxis_showscale=False)
             st.plotly_chart(fig_cat, use_container_width=True)
 
@@ -2148,6 +2249,7 @@ elif st.session_state.current_page == 'about':
                 eval_table, x="K", y="NDCG@K", color="Model", markers=True,
                 title="Live Offline NDCG@K Curve Across Models",
                 template="plotly_white",
+                color_discrete_sequence=['#595959', '#121212', '#eb0028'],
             )
             fig_eval.update_layout(height=340, margin=dict(l=20, r=20, t=45, b=20))
             st.plotly_chart(fig_eval, use_container_width=True)

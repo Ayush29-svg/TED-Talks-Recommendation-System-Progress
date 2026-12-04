@@ -191,26 +191,24 @@ To run data collection, cleaning, feature engineering, model training, and evalu
 python src/run_pipeline.py
 ```
 
-### 5. Launch the Integrated Application (API Backend + Gradio Studio + Frontend)
+### 5. Launch the Single-URL Application
 
-You can launch the **FastAPI REST API Backend + Gradio AI Studio** and the **Streamlit Frontend** with a single command:
+You can launch **TalkWise** as one unified web application with a single command:
 
 ```bash
 python src/run_system.py
 ```
-This automatically initializes:
-* **FastAPI Backend REST API**: `http://127.0.0.1:8000` (Swagger Docs at `http://127.0.0.1:8000/docs`)
-* **Gradio AI Studio**: `http://127.0.0.1:8000/gradio`
-* **Streamlit Web Application**: `http://127.0.0.1:8501`
+Open your browser to the single unified URL:
+* **TalkWise Web Application**: `http://localhost:8501`
 
 #### Running Components Individually:
-* **Backend REST API only:**
-  ```bash
-  python -m uvicorn src.api:app --reload
-  ```
-* **Frontend Web App only:**
+* **Frontend Web App (Single URL standalone):**
   ```bash
   python -m streamlit run src/app.py
+  ```
+* **Internal REST API Service (optional headless backend):**
+  ```bash
+  python -m uvicorn src.api:app --reload
   ```
 
 ### 6. Interactive Notebooks
