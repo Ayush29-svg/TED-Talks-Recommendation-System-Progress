@@ -2,7 +2,10 @@
 
 **Project:** Personalized TED Talks Recommendation System (TalkWise)  
 **Author:** Ayush Gupta  
-**Branch:** `student/Ayush29-svg`
+**Branch:** `student/Ayush29-svg`  
+**Live App:** https://talkwise-ted-recommender.streamlit.app/  
+**License:** MIT (`LICENSE`)  
+**Companion Guides:** [Testing Report](TESTING_REPORT.md) | [Presentation & Q&A Guide](PRESENTATION_GUIDE_AND_QA.md) | [Submission & Study Guide](SUBMISSION_AND_STUDY_GUIDE.md)
 
 ---
 
@@ -31,7 +34,18 @@ Understanding the design decisions behind TalkWise starts with six core engineer
 - **Which design choices keep the system fast and independent?**  
   - Storing `ui_catalog.pkl` (`7.27 MB`) cuts cold UI load time compared to parsing the full `32.86 MB` cleaned CSV.  
   - Pre-sorting `BASE_SORTED_FRAMES` eliminates repeated DataFrame sorting across page changes and topic pills.  
-  - Embedding in-app registration and token-based Forgot Password reset directly inside `src/app.py` removes any hard requirement for a publicly exposed secondary API port during cloud deployment.
+  - Embedding registration and Firebase email Forgot Password verification directly inside `src/app.py` (plus static-served `src/static/google_signin.html`) removes any hard requirement for a publicly exposed secondary API port during cloud deployment.
+
+---
+
+## Milestone 1–4 Implementation Mapping
+
+| Milestone | Scope Completed | Primary Modules & Artifacts |
+| :--- | :--- | :--- |
+| **Milestone 1** | Dataset Loading, EDA & Preprocessing | `src/data_collection.py`, `src/data_preprocessing.py`, `src/eda_analysis.py`, `notebooks/Milestone_1_EDA_and_Preprocessing.ipynb` |
+| **Milestone 2** | Feature Engineering, Vectorization & Models | `src/feature_engineering.py`, `src/recommendation_engine.py`, `src/search_engine.py`, `notebooks/Milestone_2_Modeling_and_Evaluation.ipynb` |
+| **Milestone 3** | Evaluation Metrics & Model Selection | `src/evaluation_metrics.py`, `evaluation_reports/`, `notebooks/Milestone_3_Evaluation_and_Model_Selection.ipynb` |
+| **Milestone 4** | Unified Web App, Testing & Deployment | `src/app.py`, `src/api.py`, `src/auth_manager.py`, `src/firebase_auth.py`, `tests/`, `Dockerfile`, `notebooks/Milestone_4_Application_Testing_and_Deployment.ipynb` |
 
 ---
 

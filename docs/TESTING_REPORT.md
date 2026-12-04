@@ -37,7 +37,14 @@ TalkWise verifies four distinct system layers:
 ### 1.5 Where Do Tests Execute?
 - **Automated Test Suite (`tests/`)**: Runs headless in any Python environment via `pytest -p no:cacheprovider`. Authentication and live-sync tests isolate disk writes using `pytest`'s `tmp_path` and `monkeypatch` fixtures so real account files (`data/processed/user_accounts.json`) and catalog CSVs stay untouched.
 - **API Integration Tests (`tests/test_api.py`, `tests/test_firebase_auth.py`)**: Execute in-process against FastAPI using `TestClient` without binding external network ports.
-- **Live End-to-End UI Verification**: Runs in a Chromium session against the unified local server (`http://localhost:8501/`) at `1280x800` desktop resolution and verifies console/network cleanliness.
+- **Live End-to-End UI Verification**: Runs in Chromium against both the unified local server (`http://localhost:8501/`) and the live cloud deployment (`https://talkwise-ted-recommender.streamlit.app/`) and verifies console/network cleanliness.
+
+### Pre-Demo Functional Checklist Mapping
+1. **Dataset Loading & Preprocessing:** `tests/test_dataset.py`, `tests/test_preprocessing.py` (17 tests)
+2. **Feature Engineering & Vectorization:** `tests/test_vectorization.py` (8 tests)
+3. **TF-IDF & Recommendation Engine:** `tests/test_recommendation.py` (9 tests)
+4. **Cosine Similarity & Recommendation Ranking:** `tests/test_similarity.py`, `tests/test_evaluation.py` (9 tests)
+5. **Streamlit Application & Recommendation Output:** `tests/test_streamlit.py`, `tests/test_api.py`, `tests/test_firebase_auth.py`, `tests/test_live_sync.py`, `tests/test_edge_cases.py`, `tests/test_recommendation_system.py` (62 tests) + live cloud QA.
 
 ### 1.6 Which Methodologies, Assertions & Metrics Are Applied?
 - **Equivalence Partitioning & Boundary Value Analysis**: Invalid IDs (`-1`, `999999`), empty strings, `top_n=0`, `top_n=1000`, short passwords (`< 6` chars), and unmatched search queries.

@@ -2,7 +2,9 @@
 
 TalkWise is a machine learning web application that helps viewers discover TED and TEDx talks matched to their topic interests, viewing history, mood prompts, and spoken quotes across a catalog of **7,886 talks**.
 
-Developed by **Ayush Gupta** (`student/Ayush29-svg`).
+- **Author & Branch:** **Ayush Gupta** (`student/Ayush29-svg`)
+- **Live App:** **https://talkwise-ted-recommender.streamlit.app/**
+- **License:** [MIT License](LICENSE)
 
 ---
 
@@ -61,14 +63,17 @@ Evaluated across **467 held-out test users** and **300 Watch-Next seed talks** o
 │       └── user_accounts.json               # Local account profiles, watchlists & settings
 ├── docs/
 │   ├── PROJECT_DOCUMENTATION.md             # Architecture, W-questions & module design
-│   └── TESTING_REPORT.md                    # W-questions testing theory & 105-test report
+│   ├── TESTING_REPORT.md                    # W-questions testing theory & 105-test report
+│   ├── PRESENTATION_GUIDE_AND_QA.md         # 15-min SME PPT, live demo script & Q&A prep
+│   └── SUBMISSION_AND_STUDY_GUIDE.md        # Milestone tracker & file-by-file study guide
 ├── eda_visualizations/                      # Exploratory dataset plots
 ├── evaluation_reports/                      # Benchmark CSV, JSON & comparison figures
 ├── models/
 │   ├── feature_artifacts.pkl                # TF-IDF vectorizers, CSR matrices, 256-dim LSA
 │   ├── recommendation_models.pkl            # Content, Collaborative & Hybrid engines
 │   └── search_model.pkl                     # TF-IDF + 192-dim LSA semantic search model
-├── notebooks/                               # Milestone exploration & modeling notebooks
+├── notebooks/                               # Milestones 1–4 exploration, modeling & demo notebooks
+├── LICENSE                                  # MIT License
 ├── src/
 │   ├── app.py                               # Independent single-URL Streamlit web app
 │   ├── api.py                               # Optional FastAPI REST service
