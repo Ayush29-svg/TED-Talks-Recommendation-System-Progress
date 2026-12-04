@@ -96,6 +96,7 @@ Evaluated across **467 held-out test users** (`22,059` interactions) and **300 W
 | Google OAuth hidden on single-URL Streamlit Cloud deployments | `src/app.py`, `src/static/google_signin.html` | Enabled Streamlit static serving (`enableStaticServing = true`) so `src/static/google_signin.html` (`/app/static/google_signin.html`) runs Firebase Google OAuth on the top-level HTTPS origin and redirects `?fb_id_token=` to `verify_firebase_id_token`. |
 | User session state leaked across Logout; Browse `Duration` visually reset | `src/app.py` | Added `reset_session_for_logout()`, cleaned `apply_authenticated_user()`, and synchronized `Browse` widget keys on page return. |
 | Dark Mode `Info` dialog white backdrop & React `ElementNode` modal crash | `src/app.py` | Overrode `:root` theme variables plus `[role="dialog"]` / `[aria-modal="true"]` CSS; removed `st.toast()` calls inside dialog button callbacks (`show_toast=False`) and added `stCode` light-mode contrast rules. |
+| Search capped at 80 matches with technical status text | `src/search_engine.py`, `src/app.py` | Replaced weak `> 0.04` cap with lexical/semantic relevance filtering (`lex >= 0.08`, phrase hits, or adaptive cutoff up to 500) and plain-language search count text. |
 
 ---
 

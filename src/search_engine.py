@@ -172,7 +172,7 @@ class SemanticSearchEngine:
             sim_scores = tfidf_scores
 
         # Vectorized top pre-filter before string quote boosts for speed on 8,000+ talks
-        top_pool_k = min(200, len(sim_scores))
+        top_pool_k = min(500, len(sim_scores))
         pool_indices = np.argpartition(sim_scores, -top_pool_k)[-top_pool_k:]
 
         # Also catch exact substring quote/title hits outside top TF-IDF pool
@@ -184,44 +184,61 @@ class SemanticSearchEngine:
         )
         candidate_indices = np.unique(np.concatenate([pool_indices, exact_indices])) if len(exact_indices) else pool_indices
 
-        query_terms = [w for w in clean_query.split() if len(w) > 4]
-        results = []
+        query_terms = [w for w in clean_query.split() if len(w) > 3]
+        raw_hits = []
         for idx in candidate_indices:
             row = self.df_talks.iloc[idx]
             if max_duration is not None and float(row.get('duration_minutes', 0)) > float(max_duration):
                 continue
 
             tid = int(row['talk_id'])
+            lex = float(tfidf_scores[idx])
             score = float(sim_scores[idx])
             quote_text = self.quotes_lower.get(tid, "")
             title_text = str(row.get('title', '')).lower()
             desc_text = str(row.get('description', '')).lower()
+            tags_text = str(row.get('tags_string', '')).lower()
 
+            exact_hit = False
             if clean_query in quote_text or clean_query in title_text:
                 score += 0.50
+                exact_hit = True
             elif any(word in quote_text for word in query_terms):
                 score += 0.15
-            elif clean_query in desc_text:
+                exact_hit = True
+            elif clean_query in desc_text or clean_query in tags_text:
                 score += 0.25
+                exact_hit = True
 
-            matched_snippet = self.talk_quotes.get(tid, row.get('description', ''))
-            if score > 0.04:
-                results.append({
-                    'talk_id': tid,
-                    'title': row['title'],
-                    'main_speaker': row['main_speaker'],
-                    'speaker_occupation': row.get('speaker_occupation', ''),
-                    'tags_string': row.get('tags_string', ''),
-                    'duration_minutes': row.get('duration_minutes', 15),
-                    'views': row.get('views', 0),
-                    'url': row.get('url', ''),
-                    'thumbnail_url': row.get('thumbnail_url', ''),
-                    'film_year': row.get('film_year', 2020),
-                    'dominant_sentiment': row.get('dominant_sentiment', 'Inspiring'),
-                    'search_score': round(score, 4),
-                    'matched_quote': matched_snippet,
-                })
+            # Require real lexical/phrase evidence or strong semantic fit instead of weak noise
+            if exact_hit or lex >= 0.08 or score >= 0.22:
+                matched_snippet = self.talk_quotes.get(tid, row.get('description', ''))
+                raw_hits.append((
+                    score,
+                    exact_hit,
+                    {
+                        'talk_id': tid,
+                        'title': row['title'],
+                        'main_speaker': row['main_speaker'],
+                        'speaker_occupation': row.get('speaker_occupation', ''),
+                        'tags_string': row.get('tags_string', ''),
+                        'duration_minutes': row.get('duration_minutes', 15),
+                        'views': row.get('views', 0),
+                        'url': row.get('url', ''),
+                        'thumbnail_url': row.get('thumbnail_url', ''),
+                        'film_year': row.get('film_year', 2020),
+                        'dominant_sentiment': row.get('dominant_sentiment', 'Inspiring'),
+                        'search_score': round(score, 4),
+                        'matched_quote': matched_snippet,
+                    },
+                ))
 
+        if not raw_hits:
+            return pd.DataFrame()
+
+        top_score = max(s for s, _, _ in raw_hits)
+        min_keep = min(0.24, max(0.12, top_score * 0.35))
+        results = [item for s, ex, item in raw_hits if ex or s >= min_keep]
         if not results:
             return pd.DataFrame()
 

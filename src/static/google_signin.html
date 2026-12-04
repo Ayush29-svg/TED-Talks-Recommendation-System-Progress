@@ -184,14 +184,27 @@
           returnToApp(await res.user.getIdToken());
         } catch (err) {
           if (err && err.code === "auth/popup-blocked") {
-            setStatus("Popup blocked — redirecting to Google Sign-In...");
-            await signInWithRedirect(auth, provider);
-            return;
+            setStatus("Popup blocked — switching to redirect sign-in...");
+            try {
+              await signInWithRedirect(auth, provider);
+              return;
+            } catch (redirErr) {
+              btn.disabled = false;
+              if (redirErr && redirErr.code === "auth/unauthorized-domain") {
+                setStatus(
+                  "Domain '" + window.location.hostname + "' is not authorized yet in Firebase project 'infosys-tedtalk-project' -> Authentication -> Settings -> Authorized domains.",
+                  "error"
+                );
+              } else {
+                setStatus((redirErr && redirErr.message) ? redirErr.message : "Google Sign-In redirect failed.", "error");
+              }
+              return;
+            }
           }
           btn.disabled = false;
           if (err && err.code === "auth/unauthorized-domain") {
             setStatus(
-              "Domain '" + window.location.hostname + "' is not authorized yet in Firebase Console -> Authentication -> Settings -> Authorized domains.",
+              "Domain '" + window.location.hostname + "' is not authorized yet in Firebase project 'infosys-tedtalk-project' -> Authentication -> Settings -> Authorized domains.",
               "error"
             );
           } else {

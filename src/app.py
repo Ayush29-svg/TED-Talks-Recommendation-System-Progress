@@ -841,7 +841,7 @@ def _cached_browse_catalog(
     """Fast cached search, filtering, and sorting across the full TED catalog."""
     q_clean = (search_query or "").strip()
     if q_clean:
-        res_df = semantic_engine.search(q_clean, top_n=80)
+        res_df = semantic_engine.search(q_clean, top_n=500)
         if res_df.empty:
             return pd.DataFrame()
         extra_cols = [c for c in ['film_year', 'published_date', 'speaker_occupation', 'description', 'thumbnail_url', 'source'] if c in df_talks.columns]
@@ -2690,7 +2690,7 @@ elif st.session_state.current_page == 'browse':
         st.button("↺ Reset", key="btn_reset_top", disabled=not has_active_filters, on_click=reset_browse_filters, use_container_width=True)
 
     if not st.session_state.search_query.strip() and not st.session_state.speaker_filter:
-        st.caption("Quick try semantic & quote search:")
+        st.caption("Try searching:")
         sample_queries = [
             ("💡 Creativity in schools", "creativity in schools"),
             ("🤖 Artificial intelligence", "artificial intelligence"),
@@ -2738,7 +2738,7 @@ elif st.session_state.current_page == 'browse':
         dur_note = f" &bull; {st.session_state.browse_duration}" if st.session_state.browse_duration != "Any Duration" else ""
         spk_note = f" &bull; Speaker: <b>{html.escape(st.session_state.speaker_filter)}</b>" if st.session_state.speaker_filter else ""
         if is_semantic_search:
-            st.markdown(f"<span style='color: #eb0028; font-size: 0.9rem; font-weight: 600;'>⚡ Dual TF-IDF + LSA Search for <b>\"{html.escape(st.session_state.search_query)}\"</b> &bull; Found <b>{total_results}</b> matches{dur_note}</span>", unsafe_allow_html=True)
+            st.markdown(f"<span style='color: #eb0028; font-size: 0.9rem; font-weight: 600;'>Search results for <b>\"{html.escape(st.session_state.search_query)}\"</b> &bull; Showing <b>{len(page_talks)}</b> of <b>{total_results:,}</b> talks{dur_note}</span>", unsafe_allow_html=True)
         else:
             st.markdown(f"<span style='color: {T['muted']}; font-size: 0.9rem;'>Showing <b>{len(page_talks)}</b> of <b>{total_results:,}</b> talks in <b>{html.escape(st.session_state.selected_category)}</b>{dur_note}{spk_note}</span>", unsafe_allow_html=True)
     with stat_col2:
